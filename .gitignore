@@ -1,0 +1,13 @@
+# Installed and built
+node_modules/
+dist/
+
+# Pictures and sounds made by the tools
+shots/
+preview/
+
+# Local
+*.log
+.env*
+.claude/settings.local.json
+.claude/worktrees/

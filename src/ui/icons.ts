@@ -1,0 +1,21 @@
+/** One icon set: 24x24, drawn with strokes. */
+const P: Record<string, string> = {
+  credits: '<path d="M12 2.5l8.2 4.75v9.5L12 21.5l-8.2-4.75v-9.5z"/><path d="M15 9.2a4 4 0 1 0 0 5.6"/>',
+  shield: '<path d="M12 2.5l8 3v6.2c0 4.6-3.2 8.2-8 9.8-4.8-1.6-8-5.2-8-9.8V5.5z"/><path d="M8.5 12l2.5 2.5 4.5-5"/>',
+  wave: '<path d="M3 7l4 5-4 5M10 7l4 5-4 5M17 7l4 5-4 5"/>', skull: '<path d="M5 11a7 7 0 1 1 14 0v3l-2 2v3H7v-3l-2-2z"/><path d="M9 11.5h.1M15 11.5h.1M10.5 19v-2M13.5 19v-2"/>',
+  gear: '<circle cx="12" cy="12" r="8.6" stroke-width="3.2" stroke-linecap="butt" stroke-dasharray="3.6 3.154"/><circle cx="12" cy="12" r="6.6"/><circle cx="12" cy="12" r="2.2"/>',
+  pause: '<path d="M8 5v14M16 5v14"/>', play: '<path d="M7 4.5l12 7.5-12 7.5z"/>', lock: '<rect x="5" y="11" width="14" height="9" rx="1"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+  intel: '<path d="M12 3l9 9-9 9-9-9z"/><circle cx="12" cy="12" r="2.6"/><path d="M12 3v4M12 17v4M3 12h4M17 12h4"/>', road: '<path d="M4 20V9h8V4h8"/><path d="M4 20h.1M8 9h.1M20 4h.1"/>',
+  breach: '<path d="M4 20l3-14 5 4 5-4 3 14"/><path d="M12 10v10"/>', range: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="1.5"/><path d="M12 12l6-6"/>',
+  damage: '<path d="M12 2l2.2 6.5L21 7l-4.4 5L21 17l-6.8-1.5L12 22l-2.2-6.5L3 17l4.4-5L3 7l6.8 1.5z"/>', rate: '<path d="M4 6h9M4 12h13M4 18h7"/><path d="M17 8l4 4-4 4"/>', air: '<path d="M2 9l8 3 2 7 2-7 8-3-8-1-2-4-2 4z"/>',
+  sell: '<path d="M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13"/>', up: '<path d="M5 13l7-7 7 7M5 20l7-7 7 7"/>', back: '<path d="M14 5l-7 7 7 7"/>', reroll: '<path d="M4 12a8 8 0 0 1 14-5.3L20 9M20 4v5h-5M20 12a8 8 0 0 1-14 5.3L4 15M4 20v-5h5"/>', eye: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  strike: '<path d="M12 1.500v12M8 9.500l4 4 4-4M7 14c-2.500.700-4 1.800-4 3.200C3 19.800 7 21.500 12 21.500s9-1.700 9-4.300c0-1.400-1.500-2.500-4-3.200"/>', overdrive: '<path d="M13 2L5 13h6l-1 9 9-12h-6z"/>', stasis: '<circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2M4 4l3 3M20 4l-3 3"/>',
+  time: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/>', cash: '<rect x="3" y="6" width="18" height="12" rx="1"/><circle cx="12" cy="12" r="3"/><path d="M6 9v6M18 9v6"/>', heart: '<path d="M12 20S3.5 14.5 3.5 8.8A4.6 4.6 0 0 1 12 6.4a4.6 4.6 0 0 1 8.5 2.4C20.500 14.500 12 20 12 20z"/>', fire: '<path d="M12 2.500c1 4 6 6 6 11.500a6 6 0 0 1-12 0c0-2 1-3.500 2-4.500 0 2 1 3 2 3 1.500-2 1-6 2-10z"/>',
+  ice: '<path d="M12 2v20M3.300 7l17.400 10M20.700 7L3.300 17"/><path d="M9 3.500l3 3 3-3M9 20.500l3-3 3 3"/>', bolt: '<path d="M13 2L5 13h6l-1 9 9-12h-6z"/>', cross: '<path d="M3 21L21 3M3 3l18 18"/><circle cx="12" cy="12" r="4"/>', peak: '<path d="M2 20l7-13 4 7 2-3 7 9z"/>', solo: '<path d="M8 21l1-9h6l1 9M7 12h10M12 12V4M9 4h6"/>', group: '<path d="M3 20v-7h5v7M9.500 20v-11h5v11M16 20v-7h5v7"/>', button: '<circle cx="12" cy="11" r="5"/><path d="M4 20h16M6 16h12"/>', double: '<path d="M4 8h12M4 16h12M13 4l4 4-4 4M13 12l4 4-4 4"/>', chain: '<circle cx="6" cy="6" r="3"/><circle cx="18" cy="9" r="3"/><circle cx="9" cy="18" r="3"/><path d="M8.800 7l6.300 1.500M7 8.800l1.300 6.300M11 15.800l5-4.500"/>', antenna: '<path d="M12 21V10M8 21h8M8.500 13a5 5 0 1 1 7 0M5.500 16a9 9 0 1 1 13 0"/>',
+  sound: '<path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.500 8.500a5 5 0 0 1 0 7M19 6a8.500 8.500 0 0 1 0 12"/>', star: '<path d="M12 2.500l2.900 6.300 6.800.8-5 4.700 1.300 6.800L12 17.700l-6 3.400 1.300-6.800-5-4.700 6.800-.8z"/>', target: '<circle cx="12" cy="12" r="7"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/>',
+};
+export const icon = (id: string, cls = ''): string => `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true">${P[id] ?? P.star}</svg>`;
+export const ORDER_ICON: Record<string, string> = {
+  supply: 'cash', fieldkit: 'time', medal: 'shield', salvage: 'sell', warmup: 'rate', lastline: 'shield', forward: 'wave', grant: 'credits', repair: 'heart', crossfire: 'cross', loner: 'solo', phalanx: 'group', heights: 'peak', wildfire: 'fire', icebreak: 'ice', arclight: 'bolt', momentum: 'rate', bigshell: 'damage',
+  execute: 'skull', chainreact: 'chain', doubletap: 'double', resonance: 'antenna', redbutton: 'button', dualspec: 'up', battery: 'strike',
+};
