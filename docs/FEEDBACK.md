@@ -53,3 +53,11 @@ Idea: move all texts into one file per language, add a language switch to the se
 ### 6. A new name in English (done)
 
 Orbital Bastion, chosen by the player. The save key in `src/save.ts` keeps its old name, so saved progress survives.
+
+### 7. Richer backgrounds
+
+The view behind the battlefield looks empty, even for space. The player wants what is seen at the back, such as the planet, to look better.
+
+This settles the question in item 1: the planets in the sky matter too, not only the ground.
+
+Idea, different for each world: a detailed planet with an atmosphere, moons, rings or a debris belt, a visible nebula and denser stars, ships or wrecks passing in the distance, and several layers of mountains in haze.
