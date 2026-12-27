@@ -9,6 +9,7 @@ import type { Quality } from './render/view.ts';
 export interface Meta { version: 1; intel: number; unlocked: string[]; wins: Record<string, number>; best: Record<string, number>; runs: number; hints: string[]; orders: string[] }
 export interface Settings { sfx: number; music: number; shake: number; flashes: boolean; quality: Quality; text: number; speed: number }
 
+/** The game's first working name. Changing it would lose everyone's progress. */
 const KEY = 'beachhead.';
 export let storageBroken = false;
 const phone = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;

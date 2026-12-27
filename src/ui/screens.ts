@@ -37,7 +37,7 @@ export class Screens {
 
   title(): void {
     const a = this.app, run = loadRun(); let i = 0; const s = (): string => `style="--i:${i++}"`;
-    const n = this.show('title', `<div id="title"><h1>ПЛАЦДАРМ</h1><p>Высадись на планету, протяни дорогу навстречу Рою и собери оборону, которая продержится 20 волн.</p><nav>
+    const n = this.show('title', `<div id="title"><h1>ORBITAL<br>BASTION</h1><p>Высадись на планету, протяни дорогу навстречу Рою и собери оборону, которая продержится 20 волн.</p><nav>
       ${run ? `<button class="btn main" data-a="resume" ${s()}>${icon('play')}Продолжить<span class="r">волна ${run.wave}, ${WORLDS[run.world]!.name}</span></button>` : ''}
       <button class="btn ${run ? '' : 'main'}" data-a="new" ${s()}>${icon('strike')}Новая экспедиция</button>
       <button class="btn" data-a="arsenal" ${s()}>${icon('intel')}Арсенал<span class="r" style="color:var(--cyan)">${a.meta.intel}</span></button>
@@ -147,7 +147,7 @@ export class Screens {
     const a = this.app, st = r.state, hp = st.hp / st.maxHp, score = hp * 0.6 + (st.stats.perfect / 20) * 0.4, rank = score > 0.88 ? 'S' : score > 0.7 ? 'A' : score > 0.45 ? 'B' : 'C';
     const by = new Map<string, number>(); for (const t of st.towers) by.set(t.type, (by.get(t.type) ?? 0) + t.damage); const top = [...by].filter(([, d]) => d > 0).sort((x, y) => y[1] - x[1]).slice(0, 3), sum = [...by.values()].reduce((x, y) => x + y, 0) || 1;
     const min = Math.floor(st.stats.time / 60), nums: [string, string][] = [[String(r.cleared), plural(r.cleared, 'волна отбита', 'волны отбито', 'волн отбито')], [String(st.stats.kills), 'врагов убито'], [String(st.stats.reactions), plural(st.stats.reactions, 'реакция', 'реакции', 'реакций')], [`${min}:${String(Math.floor(st.stats.time % 60)).padStart(2, '0')}`, 'время боя']];
-    const n = this.show('result', `<div class="veil"><div id="res" class="sheet small panel"><h2 style="color:${r.won ? 'var(--amber)' : r.quit ? '' : 'var(--red)'}">${r.won ? 'Плацдарм удержан' : r.quit ? 'Экспедиция свёрнута' : 'База потеряна'}</h2>${r.won ? `<div class="rank" aria-label="Оценка ${rank}">${rank}</div>` : `<p style="margin-top:10px">${r.tip}</p>`}
+    const n = this.show('result', `<div class="veil"><div id="res" class="sheet small panel"><h2 style="color:${r.won ? 'var(--amber)' : r.quit ? '' : 'var(--red)'}">${r.won ? 'База удержана' : r.quit ? 'Экспедиция свёрнута' : 'База потеряна'}</h2>${r.won ? `<div class="rank" aria-label="Оценка ${rank}">${rank}</div>` : `<p style="margin-top:10px">${r.tip}</p>`}
       <div class="nums">${nums.map(([v, t], i) => `<div style="--i:${i}"><b>${v}</b>${t}</div>`).join('')}</div>${top.length ? `<div class="tools">${top.map(([id, d]) => `<span style="display:flex;align-items:center"><img src="${a.portraits[id]}" alt="${TOWERS[id]!.name}" width="60" height="60"><b class="num">${Math.round((d / sum) * 100)}%</b></span>`).join('')}<span style="align-self:center;color:var(--dim)">доля урона</span></div>` : ''}
       <div class="money" style="margin:14px 0 6px;font-size:1.8em">${icon('intel')}<span data-n>+0</span></div>${[...(r.record ? ['Новый рекорд на этой планете'] : []), ...r.news].map((x) => `<p style="color:var(--green)">${x}</p>`).join('')}
       <div style="display:grid;gap:10px;margin-top:18px">${r.won ? `<button class="btn main" data-a="endless">${icon('wave')}Держаться дальше</button>` : `<button class="btn main" data-a="again">${icon('reroll')}Ещё раз</button>`}<button class="btn" data-a="menu">${icon('back')}В меню</button></div></div></div>`);

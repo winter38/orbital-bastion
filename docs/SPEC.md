@@ -1,4 +1,4 @@
-# Beachhead («Плацдарм»): design spec
+# Orbital Bastion: design spec
 
 A 3D run-based tower defense in the browser. A military expedition lands a base on a hostile world and
 holds it against a machine Swarm while the front line keeps growing.

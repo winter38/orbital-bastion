@@ -1,6 +1,8 @@
-# Плацдарм (Beachhead)
+# Orbital Bastion
 
 A 3D tower defense for the browser. You land on a planet, extend the road towards the Swarm after every wave, and hold the base for 20 waves. Runs differ in map, orders and towers; intel earned in each run unlocks commanders and blueprints.
+
+**Play in the browser: https://winter38.github.io/orbital-bastion/** (the interface is in Russian for now)
 
 ## Run
 

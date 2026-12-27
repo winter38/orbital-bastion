@@ -50,6 +50,6 @@ A standing rule from the player: everything we make has both languages and start
 
 Idea: move all texts into one file per language, add a language switch to the settings, and let a test fail when a text is missing in either language. Labels must fit in both.
 
-### 6. A new name in English
+### 6. A new name in English (done)
 
-The player wants a different, English name. It replaces "Плацдарм" and "beachhead" in the title screen, page title, README, package name, repository and page address.
+Orbital Bastion, chosen by the player. The save key in `src/save.ts` keeps its old name, so saved progress survives.
