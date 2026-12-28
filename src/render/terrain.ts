@@ -1,90 +1,159 @@
 import * as THREE from 'three';
+import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Cell, SectorOption } from '../sim/types.ts';
 import { GameMap, SIZE, type Route } from '../sim/map.ts';
 import type { WorldDef } from '../sim/content/worlds.ts';
 import { Rng } from '../sim/rng.ts';
 import { Kit, S, glow } from './kit.ts';
 import { NOISE, hologramMaterial, machineMaterial, uTime } from './materials.ts';
+import { groundMap } from './ground-maps.ts';
+import { Fleet, makeSky } from './sky.ts';
 
 const RES = 6;
 const OUT = -0.4;
 export const cellHeight = (c: Cell | undefined): number => (!c ? OUT : c.kind === 'road' ? 0 : c.kind === 'core' ? 0.06 : 0.13 + c.h * 0.34);
 
 const smooth = (t: number): number => { const k = Math.max(0, Math.min(1, (t - 0.36) / 0.28)); return k * k * (3 - 2 * k); };
+/** Smooth random hills, the same on every visit. */
+const vn = (x: number, z: number): number => { const i = Math.floor(x), j = Math.floor(z), f = x - i, g = z - j, u = f * f * (3 - 2 * f), v = g * g * (3 - 2 * g); return (hash(i, j) * (1 - u) + hash(i + 1, j) * u) * (1 - v) + (hash(i, j + 1) * (1 - u) + hash(i + 1, j + 1) * u) * v; };
 const hash = (x: number, z: number): number => { const s = Math.sin(x * 127.1 + z * 311.7) * 43758.5453; return s - Math.floor(s); };
 
-/** Shader shared by sectors and the outer land. Colours come from the world. */
-function groundMaterial(w: WorldDef, outer: boolean): THREE.MeshStandardMaterial {
-  const c = w.colors;
+/** World units covered by one copy of the baked ground picture. */
+const TILE = 8;
+type Ground = 'sector' | 'outer' | 'rock';
+
+/** Shader shared by sectors, the outer land and rocks. Colours come from the world, fine detail from the baked picture. */
+function groundMaterial(w: WorldDef, map: THREE.Texture, use: Ground): THREE.MeshStandardMaterial {
+  const c = w.colors, outer = use === 'outer', rock = use === 'rock';
   const m = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 });
   const u = {
-    uTime, uGrid: { value: 0 }, uReveal: { value: 1 },
-    cGround: { value: new THREE.Color(outer ? c.outer : c.ground) }, cHigh: { value: new THREE.Color(outer ? c.outer : c.high) },
+    uTime, uMap: { value: map }, uCells: { value: null as THREE.DataTexture | null }, uOrigin: { value: new THREE.Vector2() }, uGrid: { value: 0 }, uReveal: { value: 1 },
+    cGround: { value: new THREE.Color(rock ? c.rock : outer ? c.outer : c.ground) }, cHigh: { value: new THREE.Color(rock ? c.rock : outer ? c.outer : c.high) },
     cRock: { value: new THREE.Color(c.rock) }, cRoad: { value: new THREE.Color(c.road) }, cAccent: { value: new THREE.Color(c.accent) },
-    uKind: { value: w.id === 'ice' ? 1 : w.id === 'lava' ? 2 : 0 }, uOuter: { value: outer ? 1 : 0 }, uCrater: { value: w.id === 'moon' ? 1 : w.id === 'ice' ? 0.3 : 0 },
+    uKind: { value: w.id === 'ice' ? 1 : w.id === 'lava' ? 2 : 0 },
   };
+  if (rock) u.cHigh.value.multiplyScalar(1.5);
   m.userData.u = u;
-  m.customProgramCacheKey = () => 'ground';
+  m.defines = { ...m.defines, BUMP: outer ? 1.1 : rock ? '1.' : 0.85, FAR: outer ? 0.6 : '1.', ...(outer ? { OUTER: '' } : rock ? { ROCK: '' } : { SECTOR: '' }) };
+  m.customProgramCacheKey = () => 'ground-' + use;
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, u);
     s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
       attribute vec4 aKind; varying vec4 vKind; varying vec3 vW; varying vec3 vWN;`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-      vKind = aKind; vW = (modelMatrix * vec4(position, 1.)).xyz; vWN = normal;`);
+      #ifdef USE_INSTANCING
+        mat4 toWorld = modelMatrix * instanceMatrix;
+      #else
+        mat4 toWorld = modelMatrix;
+      #endif
+      vKind = aKind; vW = (toWorld * vec4(position, 1.)).xyz; vWN = mat3(toWorld) * normal;`);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-      uniform float uTime, uGrid, uReveal, uKind, uOuter; uniform vec3 cGround, cHigh, cRock, cRoad, cAccent;
-      varying vec4 vKind; varying vec3 vW; varying vec3 vWN; uniform float uCrater; float gRoad; float gRough; vec3 gEmit; float gH;
+      uniform float uTime, uGrid, uReveal, uKind; uniform vec3 cGround, cHigh, cRock, cRoad, cAccent; uniform sampler2D uMap; uniform highp sampler2D uCells; uniform vec2 uOrigin;
+      varying vec4 vKind; varying vec3 vW; varying vec3 vWN; float gRough; vec3 gEmit; vec3 gBump;
       ${NOISE}
-      float crater(vec2 p, float s){ vec2 id = floor(p * s), f = fract(p * s) - .5; float r = h31(vec3(id, s)); if (r < .74) return 0.; vec2 o = (vec2(h31(vec3(id, 2.)), h31(vec3(id, 5.))) - .5) * .24; float d = length(f - o) / (.06 + .18 * r); return (smoothstep(1.5, 1., d) * smoothstep(.6, 1., d) * .34 - smoothstep(1., .2, d) * .62) / s; }
-      float relief(vec3 p){ float pits = smoothstep(.38, .68, vnoise(vec3(p.xz * .16, 3.))) * .9 + .1; return fbm(p * 1.7) * .55 + vnoise(p * 9.) * .13 + vnoise(p * 27.) * .06 + (crater(p.xz, .42) * .5 + crater(p.xz + 7.3, .9) * .7 + crater(p.xz + 3.1, 2.3) * .7) * pits * (1. - gRoad) * uCrater; }`)
+      vec4 cellAt(vec2 c){ return texelFetch(uCells, ivec2(clamp(c, 0., 8.)), 0); }
+      /** Road, tar and height shares at a point, blended between cells the same way as the ground's height. */
+      vec4 share(vec2 p){ vec2 q = p - uOrigin, i = floor(q), f = clamp((q - i - .36) / .28, 0., 1.); f = f * f * (3. - 2. * f);
+        return mix(mix(cellAt(i), cellAt(i + vec2(1., 0.)), f.x), mix(cellAt(i + vec2(0., 1.)), cellAt(i + 1.), f.x), f.y); }
+      const mat2 R1 = mat2(.8, .6, -.6, .8), R2 = mat2(.94, -.34, .34, .94);
+      vec4 tap(vec2 p, vec2 dx, vec2 dy, float k){ return textureGrad(uMap, p * k, dx * k, dy * k); }`)
       .replace('#include <color_fragment>', `
-      vec3 P = vW; float slope = 1. - clamp(normalize(vWN).y, 0., 1.);
-      gRoad = smoothstep(.42, .58, vKind.x);
-      gH = relief(P); float big = fbm(P * .35);
-      vec3 col = mix(cGround, cHigh, clamp(vKind.y * .75 + (big - .5) * .9, 0., 1.));
-      col *= .45 + gH * 1.25 + (vnoise(P * 60.) - .5) * .16;
-      col = mix(col, cRock * 1.25, smoothstep(.52, .7, fbm(P * .9 + 4.)) * .5);
-      float rocky = smoothstep(.035, .16, slope + (gH - .35) * .08);
-      vec3 rk = cRock * (.45 + 1.1 * vnoise(vec3(P.x * 3.5, P.y * 22. + vnoise(P * 4.) * 3., P.z * 3.5)));
-      col = mix(col, rk, rocky);
-      gEmit = vec3(0.); gRough = .93;
-      if (uKind > .5 && uKind < 1.5) { float ice = smoothstep(.5, .62, fbm(P * .8 + 9.)) * (1. - gRoad); col = mix(col, vec3(.36, .62, .78), ice * .55); gRough = mix(gRough, .22, ice); }
-      if (uKind > 1.5) { float cr = abs(vnoise(P * 1.3 + vnoise(P * 3.) * .6) - .5); float v = smoothstep(.02 + .012 * uOuter, .0, cr) * (1. - gRoad) * smoothstep(.5, .64, big + uOuter * .07) * mix(.3, 1., uOuter); gEmit += vec3(2.6, .5, .06) * v * (.6 + .4 * sin(uTime * .9 + P.x * 1.7 + P.z)); col *= 1. - smoothstep(.09, .0, cr) * .55 * (1. - gRoad); }
-      // Road: pressed plates, worn in the middle, with running lights along the edge.
-      vec2 cell = P.xz + .5; vec2 f = abs(fract(cell * 2.) - .5);
-      float seam = smoothstep(.47, .495, max(f.x, f.y));
-      vec3 rd = cRoad * (.65 + .6 * vnoise(P * 7.) + .35 * vnoise(vec3(floor(cell * 2.), 1.)));
-      rd = mix(rd, rd * .35, seam * .8); rd = mix(rd, cGround * .7, smoothstep(.45, .75, fbm(P * 2.3)) * .55);
-      float tar = vKind.w * gRoad; rd = mix(rd, vec3(.012, .011, .014), smoothstep(.2, .55, tar * (.5 + vnoise(P * 3. + uTime * .08))));
-      col = mix(col, rd, gRoad); gRough = mix(gRough, mix(.72, .16, tar), gRoad);
-      float gw = fwidth(vKind.x) / max(length(fwidth(P.xz)), 1e-5); float ed = abs(vKind.x - .55) / max(gw, .6); float aa = length(fwidth(P.xz)); float edge = smoothstep(.034 + aa, .02, ed);
-      float run = smoothstep(.75, 1., sin(vKind.z * 1.7 + uTime * 3.2));
-      gEmit += cAccent * edge * (.4 + run * 2.4) * step(.01, vKind.z) * (1. - uOuter);
-      // Building grid.
-      vec2 g = abs(fract(cell) - .5); float line = smoothstep(.455, .485, max(g.x, g.y)) * (1. - gRoad) * (1. - uOuter) * step(vKind.x, .4);
-      gEmit += vec3(.25, .8, 1.) * line * uGrid * .75;
-      if (uOuter > .5) { vec2 sc = abs(fract((P.xz + .5) / 7.) - .5); float ol = smoothstep(.492, .497, max(sc.x, sc.y)); vec2 da = abs(fract((P.xz + .5) * 1.4) - .5); gEmit += cAccent * ol * step(.22, max(da.x * step(sc.y, .49) , da.y * step(sc.x, .49))) * .13 * smoothstep(80., 10., length(P.xz)); }
-      // A new sector is scanned in.
-      if (uReveal < 1.) { float r = uReveal * 1.25; float k = vnoise(P * 2.2) * .25 + (vKind.y * .2 + .2); if (k > r) discard; gEmit += vec3(.3, 1.6, 2.6) * smoothstep(r - .14, r, k); }
+      vec3 P = vW, W = normalize(vWN), dX = dFdx(P), dY = dFdy(P); float slope = 1. - clamp(W.y, 0., 1.), px = max(length(dX), length(dY)) * .75, road = 0., tar = 0.;
+      #ifdef SECTOR
+        vec4 sh = share(P.xz); road = sh.x; tar = sh.y;
+      #endif
+      float onRoad = smoothstep(.45, .62, road), K = 1. / ${TILE.toFixed(1)};
+      // Fine and middle detail from above, and from the side where the ground is steep.
+      vec4 t1 = tap(P.xz, dX.xz, dY.xz, K), t2 = tap(R1 * P.xz, R1 * dX.xz, R1 * dY.xz, K * .37);
+      vec2 s1 = t1.xy * 2. - 1., s2 = (t2.xy * 2. - 1.) * R1; float h = t1.b * .6 + t2.b * .4, open = (t1.a - .5) * 1.1 + (t2.a - .5) * .7;
+      gBump = vec3(s1.x + s2.x * .55, 0., s1.y + s2.y * .55);
+      float side = smoothstep(.14, .42, slope);
+      if (side > 0.) { bool ax = abs(W.x) > abs(W.z); vec2 sq = vec2(.55, 1.5); vec2 q = (ax ? P.zy : P.xy) * sq, qx = (ax ? dX.zy : dX.xy) * sq, qy = (ax ? dY.zy : dY.xy) * sq;
+        vec4 t3 = tap(q + 3.7, qx, qy, K * 1.3); vec2 s3 = t3.xy * 2. - 1.; gBump = mix(gBump, (ax ? vec3(0., s3.y, s3.x) : vec3(s3.x, s3.y, 0.)) * 1.5, side); h = mix(h, t3.b, side); open = mix(open, (t3.a - .5) * 1.8, side); }
+      float big = fbm(P * .31), mid = vnoise(P * 1.1 + 4.);
+      gEmit = vec3(0.); gRough = .95; float shade = clamp(1. + open * 1.25, .25, 1.9);
+      vec3 col = mix(cGround, cHigh, clamp(vKind.y * .7 + (big - .5) * 1.1 + (mid - .5) * .25, 0., 1.));
+      vec4 m1 = vec4(.5); 
+      #ifdef OUTER
+        m1 = tap(R2 * P.xz, R2 * dX.xz, R2 * dY.xz, K * .125); vec2 sm = (m1.xy * 2. - 1.) * R2; float flat_ = 1. - smoothstep(.03, .14, slope) * smoothstep(-.2, 1.5, P.y); gBump += vec3(sm.x, 0., sm.y) * .8 * (1. - side) * flat_; shade *= clamp(1. + (m1.a - .5) * 1.5 * flat_, .4, 1.6);
+        side = max(side, (1. - flat_) * .75 * smoothstep(.05, .2, slope));
+        col *= (.55 + .5 * m1.b) * (uKind > .5 ? uKind > 1.5 ? .34 : .62 : 1.);
+      #endif
+      col *= (.62 + .7 * h) * shade;
+      vec3 stone = mix(cRock, cRock * 1.7 + .02, h) * shade * (.75 + .5 * vnoise(vec3(P.x * .8, P.y * 9. + big * 5., P.z * .8)));
+      #ifndef ROCK
+        col = mix(col, stone, max(side * .85, smoothstep(.6, .75, fbm(P * .8 + 4.) + (h - .5) * .25) * .45));
+      #endif
+      if (uKind > .5 && uKind < 1.5) {
+        // Snow lies in the hollows and on top, the wind keeps the rest down to blue ice.
+        float snow = fbm(P * vec3(.42, 1., .42) + 9.) + (h - .5) * .55 - side * .2;
+        #ifdef OUTER
+          snow = smoothstep(.44, .60, snow - .02);
+        #else
+          snow = smoothstep(.30, .48, snow);
+        #endif
+        float gloss = (1. - snow) * (1. - side * .6);
+        #ifdef ROCK
+          snow = smoothstep(.5, .72, W.y + (h - .5) * .5 + (mid - .5) * .3); gloss = 0.;
+        #endif
+        vec3 ice = mix(vec3(.018, .075, .12), vec3(.07, .23, .32), h) * (.7 + .6 * shade); ice += vec3(.25, .42, .5) * smoothstep(.36, .5, t1.a) * smoothstep(.62, .5, t1.a) * .12;
+        #ifndef ROCK
+          col = mix(col, ice, gloss * .85);
+        #endif
+        col = mix(col, mix(vec3(.21, .33, .43), vec3(.40, .52, .62), h) * (.5 + .5 * shade) * FAR, snow * .9); gRough = mix(gRough, .24, gloss); gBump *= 1. - snow * .45;
+      }
+      if (uKind > 1.5) {
+        #ifdef OUTER
+          // Rivers of lava between plates of crust. The crust drifts slowly.
+          float deep = smoothstep(.46, .30, m1.b + (h - .5) * .14 + (mid - .5) * .12) * (1. - side); vec2 fl = P.xz + vec2(uTime * .06, uTime * .035); vec4 cr = tap(R1 * fl, R1 * dX.xz, R1 * dY.xz, K * .8);
+          float crust = smoothstep(.34, .52, cr.b + (vnoise(vec3(fl * 1.7, 2.)) - .5) * .5) * smoothstep(1.05, .7, deep + (mid - .5) * .4); float heat = deep * (1.12 - crust) * (.75 + .5 * t1.b) * (.85 + .15 * sin(uTime * .8 + P.x * .4 + P.z * .3)); col = mix(col, vec3(.012), deep * .9); gBump = mix(gBump, vec3(cr.x * 2. - 1., 0., cr.y * 2. - 1.), deep);
+          gEmit += (vec3(1.7, .16, .012) * heat * heat + vec3(2.4, .9, .14) * smoothstep(.55, 1.15, heat)) * .62 + vec3(.5, .05, .008) * smoothstep(.72, .4, m1.b) * .16;
+        #endif
+        #ifdef SECTOR
+          float cr = smoothstep(.30, .16, t2.b + (mid - .5) * .1) * (1. - onRoad) * (1. - side); gEmit += vec3(1.3, .16, .02) * cr * (.35 + .2 * sin(uTime * .9 + P.x * 1.7 + P.z));
+        #endif
+      }
+      #ifdef SECTOR
+        // Road: pressed plates with bevelled seams, worn and dusty, with running lights along the edge.
+        vec2 cell = P.xz + .5, f = fract(cell * 2.) - .5, af = abs(f); float sw = max(.018, px * 1.4), seam = smoothstep(.5 - sw * 2.2, .5 - sw * .6, max(af.x, af.y)) * min(1., .03 / sw), id = h31(vec3(floor(cell * 2.), 1.));
+        vec3 rd = cRoad * (.62 + .5 * id) * (.8 + .5 * h) * mix(1., shade, .4); rd *= 1. - seam * .7; float dust = smoothstep(.42, .68, fbm(P * 1.6) + (h - .5) * .5 + (.95 - road) * .5); rd = mix(rd, cGround * .62 * shade, dust * .6);
+        float stain = smoothstep(.2, .55, tar * (.5 + vnoise(P * 3. + uTime * .08))); rd = mix(rd, vec3(.012, .011, .014), stain);
+        vec2 bev = smoothstep(.40, .5, af) * sign(f) * (1. - dust) * smoothstep(.06, .015, px); gBump = mix(gBump, vec3(s1.x * .3 + bev.x * .5, 0., s1.y * .3 + bev.y * .5) * (1. - stain * .8), onRoad);
+        col = mix(col, rd, onRoad); gRough = mix(gRough, mix(mix(.55, .85, dust), .14, stain), onRoad);
+        vec2 e = vec2(.02, 0.); vec2 gr = vec2(share(P.xz + e.xy).x - share(P.xz - e.xy).x, share(P.xz + e.yx).x - share(P.xz - e.yx).x) / .04; float off = abs(road - .55) / max(length(gr), .7), lw = max(.027, px * .8);
+        float edge = smoothstep(lw + px * .8, max(lw - px * .8, 0.), off) * (.027 / lw), run = smoothstep(.75, 1., sin(vKind.z * 1.7 + uTime * 3.2));
+        gEmit += cAccent * edge * (.45 + run * 2.4) * step(.01, vKind.z) + cAccent * smoothstep(.34, .0, off) * onRoad * (.012 + run * .035) * step(.01, vKind.z);
+        // Building grid. The lines never get thinner than a pixel, they fade instead.
+        vec2 g = abs(fract(cell) - .5); float gw = max(.016, px * .75), line = smoothstep(.5 - gw - px, .5 - gw + px * .2, max(g.x, g.y)) * (.016 / gw) * (1. - onRoad) * step(road, .4);
+        gEmit += vec3(.25, .8, 1.) * line * uGrid * .8;
+        // A new sector is scanned in.
+        if (uReveal < 1.) { float r = uReveal * 1.25; float k = vnoise(P * 2.2) * .25 + (vKind.y * .2 + .2); if (k > r) discard; gEmit += vec3(.3, 1.6, 2.6) * smoothstep(r - .14, r, k); }
+      #endif
+      #ifdef OUTER
+        // Survey marks at the corners of land that can still be scouted.
+        vec2 sc = abs(fract((P.xz + .5) / 7.) - .5) * 7.; float mw = max(.022, px * .8), near = max(sc.x, sc.y), arm = min(sc.x, sc.y); float mark = smoothstep(3.5 - mw - px, 3.5 - mw, near) * smoothstep(2.95 - px, 2.95 + px, arm) * (.022 / mw);
+        gEmit += cAccent * mark * .5 * smoothstep(60., 12., length(P.xz));
+      #endif
       diffuseColor.rgb = col;`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = gRough;')
       .replace('#include <normal_fragment_maps>', `
-      { vec3 dx = dFdx(-vViewPosition), dy = dFdy(-vViewPosition); float h = gH * mix(.26, .04, gRoad); float hx = dFdx(h), hy = dFdy(h);
-        vec3 r1 = cross(dy, normal), r2 = cross(normal, dx); float det = dot(dx, r1); vec3 gr = sign(det) * (hx * r1 + hy * r2); normal = normalize(abs(det) * normal - gr * .8); }`)
+      { vec3 wn = normalize((vec4(normal, 0.) * viewMatrix).xyz); wn = normalize(wn + gBump * BUMP); normal = normalize((viewMatrix * vec4(wn, 0.)).xyz); }`)
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += gEmit;');
   };
   return m;
 }
 
+/** A boulder: a ball cut by a few flat planes, then weathered. Smooth shading, the baked picture adds the grain. */
 function rockGeometry(seed: number): THREE.BufferGeometry {
-  const g = new THREE.IcosahedronGeometry(1, 2);
-  const p = g.getAttribute('position'); const v = new THREE.Vector3();
+  let g: THREE.BufferGeometry = new THREE.IcosahedronGeometry(1, 3); g.deleteAttribute('uv'); g.deleteAttribute('normal'); g = mergeVertices(g, 1e-4);
+  const rng = new Rng(seed * 991), cuts = Array.from({ length: 13 }, () => { const n = new THREE.Vector3(rng.range(-1, 1), rng.range(-0.4, 1), rng.range(-1, 1)).normalize(); return { n, d: rng.range(0.62, 0.9) }; });
+  const p = g.getAttribute('position'), v = new THREE.Vector3();
   for (let i = 0; i < p.count; i++) {
-    v.fromBufferAttribute(p, i);
-    const n = Math.sin(v.x * 3.1 + seed) * Math.cos(v.z * 2.7 + seed * 2) * 0.22 + Math.sin(v.y * 5 + seed * 3 + v.x * 4) * 0.1;
-    v.multiplyScalar(1 + n); v.y = Math.max(v.y * 0.8, -0.3); p.setXYZ(i, v.x, v.y, v.z);
+    v.fromBufferAttribute(p, i); const dir = v.clone(); let r = 1.02;
+    for (const c of cuts) { const k = dir.dot(c.n); if (k > 0.05) r = Math.min(r, c.d / k); }
+    r += Math.sin(dir.x * 7.1 + seed) * Math.cos(dir.z * 6.3 + seed * 2) * 0.028 + Math.sin(dir.y * 13 + seed * 3 + dir.x * 11) * 0.014;
+    v.copy(dir).multiplyScalar(r); v.y = Math.max(v.y * 0.85, -0.3); p.setXYZ(i, v.x, v.y, v.z);
   }
-  g.computeVertexNormals();
   g.computeVertexNormals();
   return g;
 }
@@ -96,23 +165,25 @@ export class Terrain {
   root = new THREE.Group();
   private chunks: { mesh: THREE.Mesh; mat: THREE.MeshStandardMaterial; reveal: number; props: THREE.Group }[] = [];
   private gates: { group: THREE.Group; core: THREE.Mesh; id: string }[] = [];
-  private world: WorldDef;
+  private world: WorldDef; private map: THREE.Texture;
   private rocks: THREE.BufferGeometry[]; private rockMat: THREE.MeshStandardMaterial;
   private machine: THREE.Material;
   private holo = new THREE.Group();
   private gateGeo: THREE.BufferGeometry; private gateMat: THREE.ShaderMaterial;
-  private outer: THREE.Mesh; private boulders: THREE.InstancedMesh[] = [];
+  private outer: THREE.Mesh; private boulders: THREE.InstancedMesh[] = []; private fleet: Fleet;
+  /** Smoking cones around the battlefield. */
+  vents: THREE.Vector3[] = [];
   base = new THREE.Group(); private ringA: THREE.Mesh; reactor: THREE.Mesh;
   private grid = 0; gridWant = 0;
 
-  constructor(scene: THREE.Scene, world: WorldDef) {
-    this.world = world;
+  constructor(scene: THREE.Scene, world: WorldDef, renderer: THREE.WebGLRenderer, detail: number) {
+    this.world = world; this.map = groundMap(renderer, world.id, detail);
     this.machine = plain(machineMaterial());
     this.rocks = [rockGeometry(1), rockGeometry(4), rockGeometry(9)];
-    this.rockMat = groundMaterial(world, false); this.rockMat.userData.u.cGround.value = new THREE.Color(world.colors.rock); this.rockMat.userData.u.cHigh.value = new THREE.Color(world.colors.rock).multiplyScalar(1.5); this.rockMat.userData.u.uCrater.value = 0;
+    this.rockMat = groundMaterial(world, this.map, 'rock');
     for (const g of this.rocks) g.setAttribute('aKind', new THREE.Float32BufferAttribute(new Float32Array(g.getAttribute('position').count * 4), 4));
     this.outer = this.makeOuter();
-    this.root.add(this.outer, this.holo, this.base, makeSky(world));
+    this.fleet = new Fleet(this.machine); this.root.add(this.outer, this.holo, this.base, makeSky(world), this.fleet.root);
 
     const [body, ring, core] = baseModel();
     const b = mesh(body, this.machine); this.ringA = mesh(ring, this.machine); this.ringA.position.y = 1.62;
@@ -144,13 +215,13 @@ export class Terrain {
     this.refreshGates(map);
   }
   private drop(c: { mesh: THREE.Mesh; mat: THREE.Material; props: THREE.Group }): void {
-    this.root.remove(c.mesh, c.props); c.mesh.geometry.dispose(); c.mat.dispose();
+    this.root.remove(c.mesh, c.props); c.mesh.geometry.dispose(); c.mat.userData.u.uCells.value?.dispose(); c.mat.dispose();
     c.props.traverse((o) => { if (o instanceof THREE.InstancedMesh) o.dispose(); });
   }
 
   addSector(map: GameMap, index: number, animate: boolean): void {
     const s = map.sectors[index]!;
-    const mat = groundMaterial(this.world, false);
+    const mat = groundMaterial(this.world, this.map, 'sector'); this.cells(map, s.cx, s.cz, mat);
     const m = new THREE.Mesh(this.geometry(map, s.cx, s.cz), mat);
     m.receiveShadow = m.castShadow = true;
     const props = this.props(map, index);
@@ -166,11 +237,17 @@ export class Terrain {
     if (animate) {
       props.scale.y = 0.001;
       // Neighbours slope to the new land instead of the drop that was there.
-      map.sectors.forEach((o, i) => { if (i !== index && Math.abs(o.cx - s.cx) + Math.abs(o.cz - s.cz) <= 2 && this.chunks[i]) { this.chunks[i]!.mesh.geometry.dispose(); this.chunks[i]!.mesh.geometry = this.geometry(map, o.cx, o.cz); } });
+      map.sectors.forEach((o, i) => { if (i !== index && Math.abs(o.cx - s.cx) + Math.abs(o.cz - s.cz) <= 2 && this.chunks[i]) { this.chunks[i]!.mesh.geometry.dispose(); this.chunks[i]!.mesh.geometry = this.geometry(map, o.cx, o.cz); this.cells(map, o.cx, o.cz, this.chunks[i]!.mat); } });
       this.refreshGates(map);
     }
   }
 
+  /** What every cell of a sector and its neighbours is, so the shader draws road edges exactly instead of along the triangles. */
+  private cells(map: GameMap, cx: number, cz: number, mat: THREE.Material): void {
+    const n = SIZE + 2, d = new Float32Array(n * n * 4);
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const c = map.get(cx * SIZE - 1 + i, cz * SIZE - 1 + j); if (c) d.set([c.kind === 'road' ? 1 : c.kind === 'core' ? 0.62 : 0, c.kind === 'road' && c.tar ? 1 : 0, c.h / 2, 1], (j * n + i) * 4); }
+    const u = mat.userData.u; u.uCells.value?.dispose(); const t = new THREE.DataTexture(d, n, n, THREE.RGBAFormat, THREE.FloatType); t.needsUpdate = true; u.uCells.value = t; u.uOrigin.value.set(cx * SIZE - 1, cz * SIZE - 1);
+  }
   private geometry(map: GameMap, cx: number, cz: number): THREE.BufferGeometry {
     const n = SIZE * RES, W = n + 1;
     const pos = new Float32Array(W * W * 3), kind = new Float32Array(W * W * 4), nor = new Float32Array(W * W * 3), idx: number[] = [];
@@ -204,8 +281,13 @@ export class Terrain {
       kind.set([road, high, run, tar], k * 4);
     }
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const a = j * W + i; idx.push(a, a + W, a + 1, a + 1, a + W, a + W + 1); }
+    // Walls go down past the outer land, which can lie lower than the edge.
+    const P = [...pos], N = [...nor], K = [...kind];
+    for (const [at, nx, nz] of [[(i: number) => n - i, 0, -1], [(i: number) => i * W, -1, 0], [(i: number) => n * W + i, 0, 1], [(i: number) => (n - i) * W + n, 1, 0]] as const) for (let i = 0; i <= n; i++) {
+      const a = at(i), b = P.length / 3; P.push(pos[a * 3]!, pos[a * 3 + 1]!, pos[a * 3 + 2]!, pos[a * 3]! + nx * 0.25, -2.6, pos[a * 3 + 2]! + nz * 0.25); N.push(nx, 0.15, nz, nx, 0.15, nz); K.push(0, kind[a * 4 + 1]!, 0, 0, 0, 0, 0, 0); if (i < n) idx.push(b, b + 2, b + 1, b + 1, b + 2, b + 3);
+    }
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setAttribute('aKind', new THREE.BufferAttribute(kind, 4)); g.setIndex(idx);
+    g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setAttribute('aKind', new THREE.Float32BufferAttribute(K, 4)); g.setIndex(idx);
     return g;
   }
 
@@ -231,7 +313,7 @@ export class Terrain {
     }
     lists.forEach((l, i) => {
       if (!l.length) return;
-      const im = new THREE.InstancedMesh(this.rocks[i]!, instancedRock(this.rockMat), l.length);
+      const im = new THREE.InstancedMesh(this.rocks[i]!, this.rockMat, l.length);
       l.forEach((mm, k) => im.setMatrixAt(k, mm)); im.castShadow = im.receiveShadow = true; g.add(im);
     });
     return g;
@@ -276,28 +358,48 @@ export class Terrain {
   }
 
   private makeOuter(): THREE.Mesh {
-    const size = 420, n = 210, g = new THREE.PlaneGeometry(size, size, n, n).rotateX(-Math.PI / 2);
-    const p = g.getAttribute('position'), k = new Float32Array(p.count * 4);
-    const rng = new Rng(77); const peaks = Array.from({ length: 70 }, () => { const a = rng.range(0, 6.283), d = rng.range(95, 190); return { x: Math.cos(a) * d, z: Math.sin(a) * d, r: rng.range(12, 34), h: rng.range(6, 22) }; });
+    // The grid is dense near the base and coarse at the horizon.
+    const n = 240, g = new THREE.PlaneGeometry(2, 2, n, n).rotateX(-Math.PI / 2), id = this.world.id;
+    const p = g.getAttribute('position'), k = new Float32Array(p.count * 4), far = (t: number): number => 215 * (0.1 * t + 0.9 * t * Math.abs(t) ** 1.5);
+    const rng = new Rng(77), bowls = Array.from({ length: id === 'moon' ? 46 : 14 }, () => { const a = rng.range(0, 6.283), r = 1.6 + rng.next() ** 2.2 * 8, d = 9 + r + rng.next() ** 0.75 * 72; return { x: 3 + Math.cos(a) * d, z: 3 + Math.sin(a) * d, r }; });
     for (let i = 0; i < p.count; i++) {
-      const x = p.getX(i), z = p.getZ(i);
-      let y = OUT - 0.25 + (Math.sin(x * 0.31) * Math.cos(z * 0.27) + Math.sin(x * 0.13 + z * 0.19)) * 0.16 + (hash(i, 3) - 0.5) * 0.12;
-      for (const q of peaks) { const d = Math.hypot(x - q.x, z - q.z) / q.r; if (d < 1) y += q.h * (1 - d) ** 1.6 * (0.8 + hash(i, 7) * 0.4); }
-      p.setY(i, y);
+      const x = far(p.getX(i)) + 3, z = far(p.getZ(i)) + 3, d = Math.hypot(x - 3, z - 3);
+      let y = OUT - 0.3 + (vn(x * 0.16, z * 0.16) - 0.5) * 0.36 + (vn(x * 0.6, z * 0.6) - 0.5) * 0.14;
+      for (const b of bowls) { const q = Math.hypot(x - b.x, z - b.z) / b.r; if (q < 1.6) y += b.r * (q < 1 ? -0.17 + 0.23 * q ** 3 : 0.06 * Math.exp(-(q - 1) * 6)); }
+      y = Math.min(y, -0.32);
+      // Foothills, then mountains with sharp crests. A few passes stay open.
+      if (d > 62) {
+        const rise = THREE.MathUtils.smoothstep(d, 62, 150), pass = 0.25 + 0.95 * THREE.MathUtils.smoothstep(vn(x * 0.013 + 5, z * 0.013), 0.3, 0.62); let h = 0, a = 1, f = 0.021, w = 1;
+        for (let o = 0; o < 5; o++) { const q = (1 - Math.abs(vn(x * f + o * 17, z * f) * 2 - 1)) ** 2 * w; h += q * a; w = Math.min(1, q * 1.6); a *= 0.5; f *= 2.1; }
+        y += h * rise * pass * 13.5;
+      }
+      p.setXYZ(i, x, y, z);
     }
     g.computeVertexNormals(); g.setAttribute('aKind', new THREE.BufferAttribute(k, 4));
-    const m = new THREE.Mesh(g, groundMaterial(this.world, true)); m.receiveShadow = true;
-    // Boulders on the land nobody has scouted yet. Sectors hide the ones they cover.
-    const mm = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
-    this.boulders = this.rocks.map((rg) => {
-      const im = new THREE.InstancedMesh(rg, instancedRock(this.rockMat), 150);
-      for (let i = 0; i < 150; i++) { const a = rng.range(0, 6.283), d = 5 + rng.next() ** 0.7 * 75, s = rng.next() ** 3 * 1.3 + 0.1; im.setMatrixAt(i, mm.compose(new THREE.Vector3(Math.cos(a) * d, OUT - 0.2, Math.sin(a) * d), q.setFromAxisAngle(up, a * 7), new THREE.Vector3(s, s * rng.range(0.6, 1.3), s))); }
-      im.castShadow = im.receiveShadow = true; im.frustumCulled = false; m.add(im); return im;
-    });
+    const m = new THREE.Mesh(g, groundMaterial(this.world, this.map, 'outer')); m.receiveShadow = true; m.frustumCulled = false;
+    // Boulders and sites on the land nobody has scouted yet. Sectors hide the ones they cover.
+    const at = (x: number, z: number): number => { let y = OUT - 0.3 + (vn(x * 0.16, z * 0.16) - 0.5) * 0.36; for (const b of bowls) { const q = Math.hypot(x - b.x, z - b.z) / b.r; if (q < 1.6) y += b.r * (q < 1 ? -0.17 + 0.23 * q ** 3 : 0.06 * Math.exp(-(q - 1) * 6)); } return Math.min(y, -0.32); };
+    const up = new THREE.Vector3(0, 1, 0), put = (x: number, y: number, z: number, yaw: number, sx: number, sy: number, lean = 0): THREE.Matrix4 => new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(up, yaw).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(lean, 0, lean * 0.7))), new THREE.Vector3(sx, sy, sx));
+    const rocks: THREE.Matrix4[][] = [[], [], []], sites = new Map<THREE.BufferGeometry, THREE.Matrix4[]>(), site = (geo: THREE.BufferGeometry, mm: THREE.Matrix4): void => { const l = sites.get(geo); if (l) l.push(mm); else sites.set(geo, [mm]); };
+    for (let i = 0; i < 330; i++) { const a = rng.range(0, 6.283), d = 6 + rng.next() ** 0.7 * 74, s = rng.next() ** 3.5 * 1.1 + 0.08, x = 3 + Math.cos(a) * d, z = 3 + Math.sin(a) * d; rocks[i % 3]!.push(put(x, at(x, z) - s * 0.1, z, a * 7, s, s * rng.range(0.6, 1.3))); }
+    for (let cx = -8; cx <= 8; cx++) for (let cz = -8; cz <= 8; cz++) {
+      if ((cx === 0 && Math.abs(cz) < 2) || (cz === 0 && Math.abs(cx) < 2) || !rng.chance(0.42)) continue;
+      const x = cx * SIZE + 3 + rng.range(-1, 1), z = cz * SIZE + 3 + rng.range(-1, 1), y = at(x, z), yaw = rng.range(0, 6.28), kind = rng.next();
+      const crag = (n: number, size: number): void => { for (let i = 0; i < n; i++) { const a = rng.range(0, 6.28), d = i ? rng.range(0.6, 2.1) : 0, s = size * (i ? rng.range(0.25, 0.7) : 1), px = x + Math.cos(a) * d, pz = z + Math.sin(a) * d; rocks[rng.int(3)]!.push(put(px, at(px, pz) - s * 0.15, pz, a * 5, s, s * rng.range(0.9, 1.7), rng.range(-0.3, 0.3))); } };
+      if (kind < 0.3) crag(5, rng.range(0.8, 1.5));
+      else if (kind < 0.44) { for (let i = 0; i < 5; i++) { const a = rng.range(0, 6.28), d = i ? rng.range(0.7, 2.3) : 0, s = i ? rng.range(0.7, 1.4) : rng.range(2.2, 3.2), px = x + Math.cos(a) * d, pz = z + Math.sin(a) * d; site(wreckModel(i ? rng.int(4) : [0, 1, 2][rng.int(3)]!), put(px, at(px, pz) - 0.05 * s, pz, a * 3, s, s, rng.range(-0.15, 0.15))); } }
+      else if (kind < 0.58) site(postModel(), put(x, y - 0.04, z, yaw, 1, 1));
+      else if (id === 'ice') for (let i = 0; i < 6; i++) { const a = rng.range(0, 6.28), d = i ? rng.range(0.3, 1.5) : 0, s = i ? rng.range(0.5, 1.1) : rng.range(1.3, 2.1), px = x + Math.cos(a) * d, pz = z + Math.sin(a) * d; site(spikeModel(), put(px, at(px, pz) - 0.1, pz, a, s, s * rng.range(1, 1.5), d * 0.18)); }
+      else if (id === 'lava') { site(ventModel(), put(x, y - 0.1, z, yaw, rng.range(0.9, 1.5), rng.range(0.8, 1.3))); this.vents.push(new THREE.Vector3(x, y + 0.9, z)); crag(3, 0.5); }
+      else crag(7, rng.range(0.5, 0.9));
+    }
+    const group = (geo: THREE.BufferGeometry, mat: THREE.Material, list: THREE.Matrix4[]): void => { const im = new THREE.InstancedMesh(geo, mat, list.length); list.forEach((mm, i) => im.setMatrixAt(i, mm)); im.castShadow = im.receiveShadow = true; im.frustumCulled = false; m.add(im); this.boulders.push(im); };
+    rocks.forEach((l, i) => group(this.rocks[i]!, this.rockMat, l)); for (const [geo, l] of sites) { mesh(geo, this.machine); group(geo, this.machine, l); }
     return m;
   }
 
-  update(dt: number, hp: number): void {
+  update(dt: number, hp: number, title: boolean): void {
+    this.fleet.update(title);
     this.grid += (this.gridWant - this.grid) * Math.min(1, dt * 8);
     for (const c of this.chunks) {
       if (!c) continue;
@@ -309,40 +411,7 @@ export class Terrain {
   }
 }
 
-/** Stars, haze at the horizon and a planet that fills part of the sky. */
-function makeSky(w: WorldDef): THREE.Mesh {
-  const c = w.colors;
-  const m = new THREE.Mesh(new THREE.SphereGeometry(500, 32, 20), new THREE.ShaderMaterial({
-    side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: { uTime, uFog: { value: new THREE.Color(c.fog).multiplyScalar(0.9) }, uSky: { value: new THREE.Color(c.sky) }, uTint: { value: new THREE.Color(c.fill) }, uSun: { value: new THREE.Color(c.sun) }, uPlanet: { value: new THREE.Color(w.id === 'moon' ? 0x9a5a34 : w.id === 'ice' ? 0x4a7ac0 : 0xc04a20) } },
-    vertexShader: 'varying vec3 d; void main(){ d = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
-    fragmentShader: `uniform float uTime; uniform vec3 uFog, uSky, uTint, uSun, uPlanet; varying vec3 d; ${NOISE}
-      void main(){ vec3 n = normalize(d); vec3 col = mix(uFog * 1.5, uSky, smoothstep(-.02, .34, n.y));
-      float neb = fbm(n * 3.2 + 4.); col += uTint * pow(neb, 4.) * .5 * smoothstep(.05, .5, n.y);
-      vec3 sp = n * 190.; float s = h31(floor(sp)); vec3 f = fract(sp) - .5; col += vec3(1., .95, .9) * step(.9925, s) * smoothstep(.45, .0, length(f)) * smoothstep(.04, .22, n.y) * (1.2 + 1.8 * h31(floor(sp) + 9.)) * (.8 + .2 * sin(uTime * 2. + s * 900.));
-      for (int i = 0; i < 2; i++) { // one planet on each side, so any title angle has one
-        vec3 pc = normalize(i == 0 ? vec3(-.75, .27, -.7) : vec3(.8, .2, .62)); float R = i == 0 ? .3 : .13; vec3 q = n - pc * dot(n, pc); float r = length(q) / R;
-        if (dot(n, pc) > 0.) { float z = sqrt(max(0., 1. - r * r)); vec3 nn = normalize(q / R - pc * z); float lit = smoothstep(-.15, .8, dot(nn, normalize(vec3(.55, .5, .65))));
-          float band = fbm(vec3(nn.x * 1.2, nn.y * 7. + fbm(nn * 3.) * 1.2, nn.z)); vec3 pcol = mix(uPlanet * .45, uPlanet * 1.5 + .1, band) * lit * uSun; float disc = smoothstep(1., .985, r);
-          col = mix(col, pcol, disc * smoothstep(-.02, .12, n.y)); col += uPlanet * 1.4 * smoothstep(1.18, 1., r) * step(1., r) * .35 * smoothstep(.0, .15, n.y); } }
-      gl_FragColor = vec4(col, 1.); }`,
-  }));
-  m.renderOrder = -10; m.frustumCulled = false; return m;
-}
-
 function plain(m: THREE.MeshStandardMaterial): THREE.Material { return m; }
-const rockMats = new WeakMap<THREE.MeshStandardMaterial, THREE.MeshStandardMaterial>();
-/** The ground shader reads world positions, so instanced rocks need the instance matrix applied. */
-function instancedRock(m: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial {
-  let r = rockMats.get(m);
-  if (!r) {
-    r = m.clone(); r.userData.u = m.userData.u; const base = m.onBeforeCompile;
-    r.customProgramCacheKey = () => 'rock';
-    r.onBeforeCompile = (s, renderer) => { base.call(m, s, renderer); s.vertexShader = s.vertexShader.replace('(modelMatrix * vec4(position, 1.)).xyz', '(modelMatrix * instanceMatrix * vec4(position, 1.)).xyz').replace('vWN = normal;', 'vWN = vec3(0., 1., 0.);'); };
-    rockMats.set(m, r);
-  }
-  return r;
-}
 function mesh(g: THREE.BufferGeometry, m: THREE.Material, shadow = true): THREE.Mesh {
   if (!g.getAttribute('iFx')) g.setAttribute('iFx', new THREE.Float32BufferAttribute(new Float32Array(g.getAttribute('position').count * 4), 4));
   const o = new THREE.Mesh(g, m); o.castShadow = shadow; o.receiveShadow = true; return o;
@@ -353,7 +422,8 @@ const once = (id: string, f: (k: Kit) => void): THREE.BufferGeometry => { let g 
 
 const oreModel = (): THREE.BufferGeometry => once('ore', (k) => {
   for (const [x, z, h, r, a] of [[0, 0, 0.5, 0.1, 0.1], [0.17, 0.06, 0.34, 0.075, -0.4], [-0.15, 0.1, 0.38, 0.08, 0.45], [0.05, -0.18, 0.28, 0.07, 0.2], [-0.1, -0.14, 0.2, 0.06, -0.2]] as const) {
-    k.lathe([[r * 0.7, 0], [r, h * 0.55], [0, h]], 6, { c: 0x1c9c68, r: 0.1, m: 0.25, e: 0.16 }, { at: [x, -0.02, z], rot: [a, x * 9, a * 0.6], flat: true });
+    k.lathe([[r * 0.7, 0], [r, h * 0.55], [0, h]], 6, { c: 0x0d6e4a, r: 0.08, m: 0.3, e: 0.25 }, { at: [x, -0.02, z], rot: [a, x * 9, a * 0.6], flat: true });
+    k.group({ at: [x, -0.02, z], rot: [a, x * 9, a * 0.6] }, () => k.lathe([[r * 0.52, h * 0.79], [0, h * 1.02]], 6, glow(0x46ffae, 1.5), { flat: true }));
   }
 });
 const fieldModel = (): THREE.BufferGeometry => once('field', (k) => {
@@ -367,6 +437,15 @@ const wreckModel = (i: number): THREE.BufferGeometry => once('wreck' + i, (k) =>
   if (i === 2) { k.lathe([[0.16, 0], [0.3, 0.16], [0.34, 0.42], [0.3, 0.46], [0.26, 0.4], [0.12, 0.12]], 14, S.gun, { at: [0, 0.24, 0], rot: [1.25, 0, 0.2] }); k.ball(0.09, glow(0xff7a2a, 1.4), { at: [0, 0.28, 0.12], seg: 8 }); }
   if (i === 3) { k.box(0.12, 0.95, 0.4, S.white, { at: [0, 0.4, 0], rot: [0.35, 0, 0.5], top: [0.6, 0.5], ch: 0.03 }); k.box(0.5, 0.12, 0.3, S.plate, { at: [0.1, 0.06, 0.1], rot: [0, 0.4, 0.15], ch: 0.03 }); }
 });
+/** An abandoned survey post: a hut, a mast with a lamp, tanks. */
+const postModel = (): THREE.BufferGeometry => once('post-site', (k) => {
+  k.box(1.5, 0.12, 1.2, S.dark, { ch: 0.03 }); k.box(1, 0.62, 0.7, S.armor, { at: [-0.15, 0.42, 0], top: [0.86, 0.8], ch: 0.06 }); k.box(0.4, 0.2, 0.03, glow(0xffb45a, 1.6), { at: [-0.2, 0.46, 0.34], rot: [-0.12, 0, 0], ch: 0.01 }); k.box(0.5, 0.08, 0.3, S.gun, { at: [-0.2, 0.76, 0], ch: 0.02 });
+  k.mirror((s) => { k.cyl(0.17, 0.17, 0.5, 10, S.white, { at: [0.6, 0.06, s * 0.24], ch: 0.04 }); k.torus(0.172, 0.014, 12, S.hazard, { at: [0.6, 0.4, s * 0.24] }); });
+  k.cyl(0.035, 0.015, 2.3, 6, S.steel, { at: [-0.55, 0.7, -0.2] }); for (const y of [1.3, 1.8, 2.3]) k.box(0.5 - y * 0.12, 0.02, 0.02, S.steel, { at: [-0.55, y, -0.2], ch: 0.004 }); k.ball(0.045, glow(0xff4a36, 6), { at: [-0.55, 3.02, -0.2], seg: 6 });
+  k.lathe([[0.02, 0], [0.24, 0.07], [0.32, 0.17], [0.3, 0.17], [0.2, 0.09], [0, 0.04]], 14, S.white, { at: [0.12, 0.82, -0.1], rot: [0.9, 0.5, 0] });
+});
+const spikeModel = (): THREE.BufferGeometry => once('spike', (k) => { k.lathe([[0.2, 0], [0.24, 0.5], [0.17, 1.1], [0, 1.7]], 6, { c: 0x7cc4e4, r: 0.12, m: 0.1, e: 0.05 }, { flat: true }); k.lathe([[0.1, 0], [0.13, 0.35], [0, 0.9]], 5, { c: 0xa8e0f4, r: 0.12, m: 0.1, e: 0.06 }, { at: [0.2, 0, 0.1], rot: [0.2, 0, -0.35], flat: true }); });
+const ventModel = (): THREE.BufferGeometry => once('vent', (k) => { k.lathe([[1.1, 0], [0.7, 0.4], [0.4, 0.95], [0.32, 1], [0.24, 0.9], [0, 0.72]], 11, { c: 0x2a1f1e, r: 0.95, m: 0 }, { flat: true }); k.cyl(0.25, 0.25, 0.03, 11, glow(0xff5a14, 3.4), { at: [0, 0.8, 0] }); });
 const gateModel = (): THREE.BufferGeometry => once('gate', (k) => {
   k.mirror((s) => {
     k.box(0.3, 0.7, 0.36, S.hull, { at: [s * 0.62, 0.25, 0], rot: [0, 0, s * 0.18], top: [0.7, 0.8], ch: 0.05 });

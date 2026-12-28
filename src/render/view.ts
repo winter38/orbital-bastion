@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
+import { FXAAPass } from 'three/examples/jsm/postprocessing/FXAAPass.js';
+import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import type { Game } from '../sim/game.ts';
 import type { Enemy, GameEvent, ReactionId, SectorOption, Tower, TowerRun } from '../sim/types.ts';
@@ -48,7 +50,7 @@ export class View {
   private game: Game | null = null; private world: WorldDef = WORLDS.moon!;
   private ghost = new THREE.Group(); private ghostKey = ''; private ghostOk = hologramMaterial(0x4cd8ff, 1.1); private ghostBad = hologramMaterial(0xff3a22, 1.1);
   private rangeMesh: THREE.Mesh; private rangeOn = 0; private rangeR = 1;
-  private pixel = 1; private quality: Quality = 'high'; private slow = 0; private low = 1;
+  private pixel = 1; private quality: Quality = 'high'; private slow = 0; private low = 1; private calm = 0; private wait = 12;
   private later: { t: number; f: () => void }[] = [];
   private m = new THREE.Matrix4(); private a = new THREE.Matrix4(); private b = new THREE.Matrix4(); private c = new THREE.Matrix4();
   private q = new THREE.Quaternion(); private e = new THREE.Euler(); private v = new THREE.Vector3(); private s = new THREE.Vector3(1, 1, 1); private one = new THREE.Vector3(1, 1, 1);
@@ -108,7 +110,7 @@ export class View {
   // ------------------------------------------------------------------- setup
 
   setQuality(q: Quality): void {
-    this.quality = q; this.low = 1;
+    this.quality = q; this.low = 1; this.wait = 12;
     // Legs are most of a swarm's triangles, and their shadows are too thin to miss on a phone.
     for (const [k, b] of this.batches) if (k[0] === 'e' && k.endsWith('l')) b.mesh.castShadow = q === 'high';
     const set = { low: { ms: 0, sh: 1024, d: 0.4 }, medium: { ms: 2, sh: 2048, d: 0.7 }, high: { ms: 4, sh: 4096, d: 1 } }[q];
@@ -142,12 +144,16 @@ export class View {
         }`,
     });
     this.composer.addPass(this.grade);
+    // Bright edges stay jagged until the picture has its final brightness, so they are smoothed here, last.
+    if (q !== 'low') this.composer.addPass(q === 'high' ? new SMAAPass() : new FXAAPass());
     this.resize();
   }
   resize(): void {
     const w = innerWidth, h = innerHeight;
     const cap = { low: 1, medium: 1.35, high: 2 }[this.quality];
-    this.pixel = Math.min(devicePixelRatio, w < 900 ? Math.min(cap, 1.5) : cap) * this.low;
+    // "High" on an ordinary screen draws more pixels than the screen has and shrinks the picture: thin lines stop breaking up.
+    const want = this.quality === 'high' && w >= 900 ? Math.max(devicePixelRatio, Math.min(1.4, Math.sqrt(5e6 / (w * h)))) : devicePixelRatio;
+    this.pixel = Math.min(want, w < 900 ? Math.min(cap, 1.5) : cap) * this.low;
     this.renderer.setPixelRatio(this.pixel); this.renderer.setSize(w, h, false);
     this.composer.setPixelRatio(this.pixel); this.composer.setSize(w, h);
     this.camera.aspect = w / h; this.camera.fov = w < h ? 52 : 38; this.camera.updateProjectionMatrix();
@@ -162,7 +168,7 @@ export class View {
     this.scene.environment?.dispose(); this.scene.environment = makeEnvironment(this.renderer, c.sky, c.fill, c.sun, c.bounce); this.scene.environmentIntensity = 0.85;
     this.sun.color.setHex(c.sun); this.sun.intensity = w.sunI; this.hemi.color.setHex(c.fill); this.hemi.groundColor.setHex(c.bounce); this.hemi.intensity = w.fillI;
     this.fx.dust.setHex(c.dust); this.fx.setSun(new THREE.Color(c.sun).multiplyScalar(1.5).lerp(new THREE.Color(c.fill), 0.3));
-    this.terrain = new Terrain(this.scene, w); this.terrain.rebuild(g.map);
+    this.terrain = new Terrain(this.scene, w, this.renderer, this.quality === 'high' ? 2048 : 1024); this.terrain.rebuild(g.map);
     for (const t of g.st.towers) { this.vis(t.id).build = 1; if (t.type === 'drill') this.terrain.hideOre(t.x, t.z, true); }
     Object.assign(this.cam, { x: 3, z: -2, yaw: 0.55, dist: innerWidth < innerHeight ? 22 : innerHeight < 500 ? 21 : 17 }); Object.assign(this.shown, this.cam);
     this.showSectors(null, -1); this.setGhost(null); this.setRange(null);
@@ -241,7 +247,8 @@ export class View {
       this.drawTowers(g, dt, simDt); this.drawFoes(g, alpha, dt, simDt); this.drawCorpses(simDt); this.drawShells(g, alpha);
       for (const b of this.batches.values()) b.end();
       this.ice.end(); this.dome.end(); this.bars.end(); this.blobs.end(); this.marker.end();
-      this.terrain.update(dt, g.st.hp / g.st.maxHp);
+      this.terrain.update(dt, g.st.hp / g.st.maxHp, this.title);
+      for (const p of this.terrain.vents) if (Math.random() < dt * 2.2 && Math.hypot(p.x - this.shown.x, p.z - this.shown.z) < this.shown.dist * 1.6 + 6) this.fx.smokeAt(p.x, p.y, p.z, rnd(-0.1, 0.2), 0.9, rnd(-0.1, 0.1), 3.4, 0.35, 1.5, 0.09, 0.07, 0.07, 0.3);
       if (g.st.hp < g.st.maxHp * 0.5 && Math.random() < dt * 9) this.fx.smokeAt(3 + rnd(-0.6, 0.6), 0.9, 3 + rnd(-0.6, 0.6), 0, 0.9, 0, 2.2, 0.3, 1.1, 0.06, 0.06, 0.065, 0.4);
     }
     const ru = (this.rangeMesh.material as THREE.ShaderMaterial).uniforms;
@@ -256,7 +263,10 @@ export class View {
     this.composer.render(dt);
     // Lower the resolution a step when the device cannot keep up.
     this.slow = dt > 0.024 && dt < 0.2 ? this.slow + 1 : Math.max(0, this.slow - 0.5);
-    if (this.slow > 90 && this.low > 0.55) { this.low -= 0.15; this.slow = 0; this.resize(); }
+    if (this.slow > 90 && this.low > 0.55) { if (this.calm < 10) this.wait = Math.min(300, this.wait * 2); this.low -= 0.15; this.slow = this.calm = 0; this.resize(); }
+    // And back up once it copes again. Every failed try doubles the wait before the next one.
+    this.calm = this.slow > 0 ? Math.min(this.calm, 10) : this.calm + dt;
+    if (this.low < 1 && this.calm > this.wait) { this.low = Math.min(1, this.low + 0.15); this.calm = 0; this.resize(); }
   }
 
   private moveCamera(dt: number): void {
@@ -270,7 +280,7 @@ export class View {
     const sh = this.trauma ** 2 * this.shake * (s.dist / 17), t = performance.now() / 1000;
     const cp = Math.cos(s.pitch), y = this.title ? 1.75 : 0.3;
     this.camera.position.set(s.x + Math.sin(s.yaw) * cp * s.dist, y + Math.sin(s.pitch) * s.dist, s.z + Math.cos(s.yaw) * cp * s.dist);
-    this.camera.lookAt(s.x, y, s.z);
+    this.camera.lookAt(s.x, this.title && innerWidth > innerHeight ? y + 0.75 : y, s.z);
     if (this.title) { if (innerWidth > innerHeight) this.camera.translateX(-1.9); else this.camera.translateY(-1.5); }
     if (sh > 0) {
       this.camera.translateX((Math.sin(t * 61) + Math.sin(t * 97)) * 0.22 * sh); this.camera.translateY((Math.sin(t * 73) + Math.sin(t * 111)) * 0.22 * sh);
