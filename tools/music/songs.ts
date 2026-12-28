@@ -38,17 +38,17 @@ const swell = (b: Bus, bar: number, vel: number, beats = 4): void => { riser(b, 
 
 export function menu(): Song {
   reseed(11); const s = new Song(...SONGS.menu!, 4.2, 0.45), P = prog(HERO), st = 'calm'; s.dlyBeats = 0.75;
-  const pad = s.bus({ name: 'pad', stem: st, lv: -25, rev: 0.5, eq: [{ t: 'hp', f: 130 }], chorus: 0.4 }), pno = s.bus({ name: 'pno', stem: st, lv: -19, rev: 0.38, dly: 0.12, eq: [{ t: 'hp', f: 90 }, { t: 'high', f: 5000, g: 2 }] }), sub = s.bus({ name: 'sub', stem: st, lv: -25 }), str = s.bus({ name: 'str', stem: st, lv: -20, rev: 0.5, eq: [{ t: 'hp', f: 140 }, { t: 'bell', f: 1100, q: 0.8, g: -2 }] }), cho = s.bus({ name: 'cho', stem: st, lv: -22, rev: 0.75, eq: [{ t: 'hp', f: 160 }] });
-  const brs = s.bus({ name: 'brs', stem: st, lv: -20, drive: 1.3, rev: 0.45, eq: [{ t: 'hp', f: 90 }] }), dr = s.bus({ name: 'dr', stem: st, lv: -21, rev: 0.4 }), air = s.bus({ name: 'air', stem: st, lv: -38, rev: 0.4 }), fx = s.bus({ name: 'fx', stem: st, lv: -29, rev: 0.5 }), cel = s.bus({ name: 'cel', stem: st, lv: -23, rev: 0.4 });
+  const pad = s.bus({ name: 'pad', stem: st, lv: -25, rev: 0.5, eq: [{ t: 'hp', f: 130 }], chorus: 0.4 }), pno = s.bus({ name: 'pno', stem: st, lv: -19, rev: 0.38, dly: 0.12, eq: [{ t: 'hp', f: 90 }, { t: 'high', f: 4200, g: -2.5 }] }), sub = s.bus({ name: 'sub', stem: st, lv: -26 }), str = s.bus({ name: 'str', stem: st, lv: -20, rev: 0.5, eq: [{ t: 'hp', f: 140 }, { t: 'bell', f: 1100, q: 0.8, g: -2 }, { t: 'high', f: 3800, g: -4 }] }), cho = s.bus({ name: 'cho', stem: st, lv: -22, rev: 0.75, eq: [{ t: 'hp', f: 160 }] });
+  const brs = s.bus({ name: 'brs', stem: st, lv: -23, rev: 0.6, eq: [{ t: 'hp', f: 90 }, { t: 'high', f: 2200, g: -4 }] }), dr = s.bus({ name: 'dr', stem: st, lv: -25.5, rev: 0.6, eq: [{ t: 'high', f: 1600, g: -7 }] }), air = s.bus({ name: 'air', stem: st, lv: -38, rev: 0.4 }), fx = s.bus({ name: 'fx', stem: st, lv: -34, rev: 0.6, eq: [{ t: 'high', f: 5000, g: -5 }] }), cel = s.bus({ name: 'cel', stem: st, lv: -25, rev: 0.55, eq: [{ t: 'high', f: 4000, g: -4 }] });
   wind(air, 1, 300, 1500, 3);
   for (let r = 0; r < 3; r++) P.forEach((c, i) => { const bar = r * 8 + i;
-    for (const n of c.pad) syn(pad, bar * 4, 4, n, r === 0 ? 0.6 : 0.75, PAD); syn(sub, bar * 4, 3.9, c.root, 0.55 + r * 0.12, SUB);
+    for (const n of c.pad) syn(pad, bar * 4, 4, n, r === 0 ? 0.6 : 0.75, PAD); syn(sub, bar * 4, 3.9, c.root, 0.55 + r * 0.12, { ...SUB, a: 0.12 });
     arp(c, r === 0 ? '0.2.4.2.' : r === 1 ? '02424642' : '02465642', (t, n, k) => piano(pno, bar * 4 + t * 2, n, (k === 0 ? 0.5 : 0.32) + r * 0.04 + rnd() * 0.06), 4);
     if (r === 0) return; for (const [k, n] of c.pad.entries()) if (k > 0) choir(cho, bar * 4, 4, n + (r === 2 && k === 3 ? 12 : 0), r === 1 ? 0.32 : 0.55, r === 1 ? 'u' : 'a', 0.5, 1.2);
     for (const n of [c.root + 12, c.pad[1]!]) syn(str, bar * 4, 4, n, r === 1 ? 0.45 : 0.8, STR);
-    if (r === 2) { for (const n of [c.root, c.root + 12]) syn(brs, bar * 4, 3.6, n, 0.7, BRASS); steps(dr, bar, (b, v) => taiko(dr, b, v, 66)); }
+    if (r === 2) { for (const n of [c.root, c.root + 12]) syn(brs, bar * 4, 3.6, n, 0.7, { ...BRASS, a: 0.16, cut: 560 }); steps(dr, bar, (b, v) => taiko(dr, b, v, 66)); }
   });
-  for (const [t, d, n] of THEME) { piano(pno, 32 + t, n, 0.66, 5); if (d >= 1) piano(pno, 32 + t, n - 12, 0.36, 5); if (t < 28) syn(str, 64 + t, d, n, 0.95, { ...STR, a: 0.12 }); syn(brs, 64 + t, d * 0.95, n - 12, 0.8, BRASS); }
+  for (const [t, d, n] of THEME) { piano(pno, 32 + t, n, 0.66, 5); if (d >= 1) piano(pno, 32 + t, n - 12, 0.36, 5); if (t < 28) syn(str, 64 + t, d, n, 0.95, { ...STR, a: 0.12 }); syn(brs, 64 + t, d * 0.95, n - 12, 0.8, { ...BRASS, a: 0.1, cut: 600 }); }
   for (const [t, , n] of THEME.filter((_, i) => i < 6)) bell(cel, t, n, 0.3, 4, 3.0, 1.1); // the melody is only hinted at first
   function steps(_b: Bus, bar: number, fn: (b: number, v: number) => void): void { for (const [o, v] of (bar % 2 ? [[0, 0.8], [1.5, 0.4], [2, 0.6], [3, 0.5], [3.5, 0.6]] : [[0, 1], [2.5, 0.45], [3, 0.6]]) as [number, number][]) fn(bar * 4 + o, v); }
   for (const b of [8, 16]) { swell(fx, b, b === 16 ? 0.9 : 0.45); drop(dr, b * 4, b === 16 ? 0.9 : 0.5, 3); crash(fx, b * 4, b === 16 ? 1 : 0.5, 4); } drop(dr, 0, 0.6, 3); crash(fx, 80, 0.7, 3.5); return s;
@@ -179,7 +179,7 @@ export function lose(): Song {
 
 /** File name, song, stem, loudness in LUFS. */
 export const TRACKS: { id: string; song: () => Song; stem: string; lufs: number; soft?: number; once?: boolean }[] = [
-  { id: 'menu', song: menu, stem: 'calm', lufs: -17, soft: 3 },
+  { id: 'menu', song: menu, stem: 'calm', lufs: -18, soft: 1.5 },
   ...([['moon', moon], ['ice', ice], ['lava', lava]] as const).flatMap(([id, song]) => [{ id: `${id}-calm`, song, stem: 'calm', lufs: -20, soft: 2.5 }, { id: `${id}-fight`, song, stem: 'fight', lufs: -16.5 }]),
   { id: 'boss', song: boss, stem: 'full', lufs: -14.5 }, { id: 'win', song: win, stem: 'hit', lufs: -15, once: true }, { id: 'lose', song: lose, stem: 'hit', lufs: -16, soft: 3, once: true },
 ];

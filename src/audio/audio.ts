@@ -1,7 +1,8 @@
 import type { GameEvent } from '../sim/types.ts';
 import { Music } from './music.ts';
+import { uiSounds, type UiSound } from './ui-sounds.ts';
 
-/** Sound effects are synthesised here. Music comes from files, see music.ts. */
+/** Sound effects are synthesised here, interface sounds come from ui-sounds.ts, music from files, see music.ts. */
 type Where = { pan: number; gain: number };
 const CENTER: Where = { pan: 0, gain: 1 };
 
@@ -11,7 +12,7 @@ export class Audio {
   private last = new Map<string, number>(); private voices = 0;
   private vol = { sfx: 0.8, music: 0.5 };
   /** 0 menu, 1 building, 2 wave, 3 boss. */
-  mood = 0; world = 'moon'; private duck = 1; readonly score = new Music();
+  mood = 0; world = 'moon'; private duck = 1; private taps: Record<UiSound, AudioBuffer[]> | null = null; private turn = 0; readonly score = new Music();
 
   /** Browsers allow sound only after a tap or key press. */
   unlock(): void {
@@ -22,6 +23,7 @@ export class Audio {
     const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -16; comp.ratio.value = 5; comp.attack.value = 0.003; comp.release.value = 0.18; const lim = ctx.createDynamicsCompressor(); lim.threshold.value = -2.5; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.001; lim.release.value = 0.08; lim.connect(ctx.destination); comp.connect(lim);
     this.sfx = ctx.createGain(); this.sfx.connect(comp); this.music = ctx.createGain(); this.shade = ctx.createBiquadFilter(); this.shade.type = 'lowpass'; this.shade.frequency.value = 20000; this.dipper = ctx.createGain(); this.music.connect(this.shade); this.shade.connect(this.dipper); this.dipper.connect(lim); // past the effects' compressor, so shots do not pump the music
     this.score.attach(ctx, this.music);
+    this.taps = Object.fromEntries(Object.entries(uiSounds(ctx.sampleRate)).map(([id, l]) => [id, l.map((x) => { const b = ctx.createBuffer(1, x.length, ctx.sampleRate); b.getChannelData(0).set(x); return b; })])) as Record<UiSound, AudioBuffer[]>;
     this.noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
     const d = this.noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     const ir = ctx.createBuffer(2, ctx.sampleRate * 2.2, ctx.sampleRate);
@@ -64,23 +66,13 @@ export class Audio {
   }
 
   /** Sounds of the interface. */
-  ui(id: 'hover' | 'press' | 'deny' | 'open' | 'close' | 'coin' | 'card' | 'pick' | 'select' | 'place' | 'tick' | 'rare' | 'alarm' | 'ready' | 'star'): void {
-    if (!this.ok('ui' + id, id === 'hover' ? 0.03 : 0.02)) return; const o = this.out(CENTER, 1.5, false, 0.15);
-    if (id === 'hover') this.tone(o, 'sine', 1900, 2100, 0.035, 0.07);
-    if (id === 'press') { this.tone(o, 'square', 620, 420, 0.05, 0.09); this.hiss(o, 'highpass', 3000, 5000, 1, 0.03, 0.14); }
-    if (id === 'deny') { this.tone(o, 'sawtooth', 170, 150, 0.1, 0.2); this.tone(o, 'sawtooth', 150, 120, 0.13, 0.2, 0.1); }
-    if (id === 'open') { this.hiss(o, 'bandpass', 500, 2600, 2, 0.18, 0.3, 0, 0.05); this.tone(o, 'triangle', 300, 620, 0.16, 0.16); }
-    if (id === 'close') { this.hiss(o, 'bandpass', 2200, 500, 2, 0.13, 0.22); this.tone(o, 'triangle', 560, 280, 0.12, 0.13); }
-    if (id === 'coin') { this.tone(o, 'triangle', 1250, 1260, 0.09, 0.14); this.tone(o, 'triangle', 1880, 1890, 0.16, 0.12, 0.05); }
-    if (id === 'card') { this.hiss(o, 'bandpass', 900, 3600, 1.2, 0.12, 0.35); this.tone(o, 'sine', 240, 160, 0.1, 0.3); }
-    if (id === 'pick') { [392, 523, 784].forEach((f, i) => this.tone(o, 'triangle', f, f, 0.3, 0.22, i * 0.06)); this.hiss(o, 'highpass', 4000, 8000, 1, 0.3, 0.1); }
-    if (id === 'select') { this.tone(o, 'triangle', 700, 940, 0.07, 0.18); }
+  ui(id: UiSound | 'place' | 'rare' | 'alarm'): void {
+    if (!this.ok('ui' + id, id === 'hover' ? 0.03 : 0.02)) return; const list = this.taps?.[id as UiSound];
+    if (list) { const c = this.ctx!, s = c.createBufferSource(); s.buffer = list[this.turn++ % list.length]!; s.playbackRate.value = 0.98 + Math.random() * 0.04; const o = this.out(CENTER, 1.5, false, 0.12); s.connect(o); this.voices++; s.onended = () => { this.voices--; o.disconnect(); }; s.start(); return; }
+    const o = this.out(CENTER, 1.5, false, 0.15);
     if (id === 'place') { this.tone(o, 'sine', 130, 48, 0.24, 0.9); this.hiss(o, 'lowpass', 1800, 260, 1, 0.2, 0.55); this.tone(o, 'square', 90, 60, 0.05, 0.2, 0.05); }
-    if (id === 'tick') this.tone(o, 'square', 1500, 1400, 0.022, 0.07);
     if (id === 'rare') { [523, 659, 784, 1047, 1319].forEach((f, i) => this.tone(o, 'sine', f, f * 1.003, 0.8, 0.18, i * 0.07)); }
     if (id === 'alarm') { for (let i = 0; i < 3; i++) { this.tone(o, 'sawtooth', 420, 300, 0.24, 0.24, i * 0.3, 0.02); this.tone(o, 'sawtooth', 424, 303, 0.24, 0.2, i * 0.3, 0.02); } }
-    if (id === 'ready') { this.tone(o, 'triangle', 520, 520, 0.14, 0.2); this.tone(o, 'triangle', 1040, 1040, 0.3, 0.2, 0.1); }
-    if (id === 'star') { this.tone(o, 'triangle', 880, 1760, 0.2, 0.3); this.hiss(o, 'highpass', 5000, 9000, 1, 0.25, 0.14); }
   }
 
   handle(e: GameEvent, w: (x: number, z: number) => Where): void {
