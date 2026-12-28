@@ -66,12 +66,12 @@ export class Stats {
   }
   waveEnd(st: RunState, wave: number): void { this.event('wave_end', { ...summary(st), wave, lost: Math.max(0, this.hp - st.hp) }); }
 
-  private screen(): string { const a = this.app; return a.paused ? 'pause' : a.screens.open || a.game?.st.phase || 'title'; }
+  private screen(): string { const a = this.app; return a.inMenu ? 'menu' : a.paused ? 'pause' : a.screens.open || a.game?.st.phase || 'title'; }
 
   private second(): void {
     // The question may only be on the bare title screen.
     const ask = this.app.screens.open === 'title' && !document.querySelector('.veil'); if (ask !== this.asked) { this.asked = ask; tell('ask', ask); }
-    if (document.hidden || this.app.paused) { this.quiet = 0; return; }
+    if (document.hidden || this.app.paused || this.app.inMenu) { this.quiet = 0; return; }
     if (++this.quiet >= IDLE && !this.idle) { this.idle = true; this.event('idle', { screen: this.screen() }); }
   }
 }

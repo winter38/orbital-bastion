@@ -21,7 +21,7 @@ export interface Result { won: boolean; quit: boolean; state: RunState; cleared:
 export class Screens {
   private app: App; private ui: HTMLElement; private main: HTMLElement | null = null; private top: HTMLElement | null = null;
   /** Name of the open screen. */
-  open: '' | 'title' | 'setup' | 'arsenal' | 'order' | 'sector' | 'pause' | 'result' | 'error' = '';
+  open: '' | 'title' | 'setup' | 'arsenal' | 'order' | 'sector' | 'menu' | 'result' | 'error' = '';
   active = 0; private setup = { commander: 'gunner', world: 'moon', threat: 0 };
 
   constructor(app: App, ui: HTMLElement) {
@@ -29,7 +29,7 @@ export class Screens {
     ui.addEventListener('pointerover', (e) => { const b = (e.target as Element).closest?.('.btn, .card, .pick, .opt, .spec, #ctl button'); if (b && e.pointerType === 'mouse' && !b.contains(e.relatedTarget as Node | null)) app.audio.ui('hover'); });
   }
   private show(name: Screens['open'], html: string): HTMLElement {
-    this.main?.remove(); this.closeTop(); this.open = name; this.main = el(html, this.ui); document.getElementById('hud')?.classList.toggle('dimmed', name !== 'title'); this.app.audio.setDuck(name === 'pause'); return this.main;
+    this.main?.remove(); this.closeTop(); this.open = name; this.main = el(html, this.ui); document.getElementById('hud')?.classList.toggle('dimmed', name !== 'title'); this.app.audio.setDuck(name === 'menu'); return this.main;
   }
   close(): void { this.main?.remove(); this.main = null; this.closeTop(); this.open = ''; document.getElementById('hud')?.classList.remove('dimmed'); this.app.audio.setDuck(false); }
   closeTop(): boolean { if (!this.top) return false; this.top.remove(); this.top = null; return true; }
@@ -117,10 +117,10 @@ export class Screens {
 
   // ----------------------------------------------------------------- run menus
 
-  pause(): void {
-    if (this.open !== 'pause') this.app.stats.event('menu_open', { screen: 'pause' });
-    const a = this.app, st = a.game!.st; const n = this.show('pause', `<div class="veil"><div class="sheet small panel"><h2 style="text-align:center">${T.pause.head}</h2><p style="text-align:center;color:var(--dim);margin:6px 0 16px">${T.pause.at(T.worlds[st.world]!.name, st.wave, st.threat)}</p><div class="cmdr"><img src="${a.portraits[COMMANDER_PORTRAIT + st.commander]}" alt=""><div>${commanderText(st.commander)}</div></div><div style="display:grid;gap:10px"><button class="btn main" data-a="go" style="min-height:58px">${icon('play')}${T.title.resume}</button><button class="btn" data-a="how">${icon('eye')}${T.common.how}</button><button class="btn" data-a="settings">${icon('gear')}${T.common.settings}</button><button class="btn" data-a="menu">${icon('back')}${T.common.toMenu}${st.phase === 'wave' ? T.pause.restart : ''}</button><button class="btn danger" data-a="end">${icon('cross')}${T.pause.end}</button></div></div></div>`);
-    this.on(n, { go: () => a.closePause(), how: () => this.how(), settings: () => this.settings(), menu: () => { a.audio.ui('close'); a.toTitle(); }, end: (b) => { if (b.dataset.sure) a.finish(false, true); else { b.dataset.sure = '1'; b.textContent = T.pause.sure; a.audio.ui('tick'); setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.innerHTML = `${icon('cross')}${T.pause.end}`; } }, 3500); } } });
+  menu(): void {
+    if (this.open !== 'menu') this.app.stats.event('menu_open', { screen: 'menu' });
+    const a = this.app, st = a.game!.st; const n = this.show('menu', `<div class="veil"><div class="sheet small panel"><h2 style="text-align:center">${T.menu.head}</h2><p style="text-align:center;color:var(--dim);margin:6px 0 16px">${T.menu.at(T.worlds[st.world]!.name, st.wave, st.threat)}</p><div class="cmdr"><img src="${a.portraits[COMMANDER_PORTRAIT + st.commander]}" alt=""><div>${commanderText(st.commander)}</div></div><div style="display:grid;gap:10px"><button class="btn main" data-a="go" style="min-height:58px">${icon('play')}${T.title.resume}</button><button class="btn" data-a="how">${icon('eye')}${T.common.how}</button><button class="btn" data-a="settings">${icon('gear')}${T.common.settings}</button><button class="btn" data-a="menu">${icon('back')}${T.common.toMenu}${st.phase === 'wave' ? T.menu.restart : ''}</button><button class="btn danger" data-a="end">${icon('cross')}${T.menu.end}</button></div></div></div>`);
+    this.on(n, { go: () => a.closeMenu(), how: () => this.how(), settings: () => this.settings(), menu: () => { a.audio.ui('close'); a.toTitle(); }, end: (b) => { if (b.dataset.sure) a.finish(false, true); else { b.dataset.sure = '1'; b.textContent = T.menu.sure; a.audio.ui('tick'); setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.innerHTML = `${icon('cross')}${T.menu.end}`; } }, 3500); } } });
   }
   private sheet(html: string, small = true): HTMLElement { this.closeTop(); this.app.audio.ui('open'); this.top = el(`<div class="veil" style="z-index:5"><div class="sheet ${small ? 'small' : ''} panel">${html}</div></div>`, this.ui); return this.top; }
 
@@ -133,7 +133,7 @@ export class Screens {
     n.addEventListener('input', (e) => { const i = e.target as HTMLInputElement; if (i.dataset.k) { (s as unknown as Record<string, number>)[i.dataset.k] = +i.value; a.applySettings(); if (i.dataset.k === 'sfx') a.audio.ui('tick'); if (i.dataset.k === 'shake') a.view.addTrauma(0.6); } });
     this.on(n, {
       close: () => { a.audio.ui('close'); this.closeTop(); },
-      set: (b) => { const k = b.dataset.k!, raw = b.dataset.v!, v = raw === 'true' ? true : raw === 'false' ? false : Number.isNaN(+raw) ? raw : +raw; a.audio.ui('select'); for (const c of b.parentElement!.children) c.classList.toggle('on', c === b); if (k === 'stats') { setConsent(v === true); return; } if (k === 'lang') { a.setLang(v as Lang); if (this.open === 'pause') this.pause(); else this.title(); this.settings(); return; } if (k === 'full') { if (v) void document.documentElement.requestFullscreen().catch(() => {}); else void document.exitFullscreen().catch(() => {}); return; } (s as unknown as Record<string, unknown>)[k] = v; if (k === 'quality') a.view.setQuality(v as Quality); a.applySettings(); },
+      set: (b) => { const k = b.dataset.k!, raw = b.dataset.v!, v = raw === 'true' ? true : raw === 'false' ? false : Number.isNaN(+raw) ? raw : +raw; a.audio.ui('select'); for (const c of b.parentElement!.children) c.classList.toggle('on', c === b); if (k === 'stats') { setConsent(v === true); return; } if (k === 'lang') { a.setLang(v as Lang); if (this.open === 'menu') this.menu(); else this.title(); this.settings(); return; } if (k === 'full') { if (v) void document.documentElement.requestFullscreen().catch(() => {}); else void document.exitFullscreen().catch(() => {}); return; } (s as unknown as Record<string, unknown>)[k] = v; if (k === 'quality') a.view.setQuality(v as Quality); a.applySettings(); },
       erase: (b) => { if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = T.settings.sure; a.audio.ui('tick'); return; } eraseProgress(); a.reloadMeta(); a.audio.ui('close'); this.title(); },
     });
   }

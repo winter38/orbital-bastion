@@ -37,14 +37,17 @@ export class Hud {
     this.cr = el(`<div id="cr" class="stat panel">${icon('credits')}<span class="num"></span></div>`, own);
     this.wave = el('<div id="wave" class="panel"><div class="t"></div><div class="meter"><i></i></div></div>', this.root);
     this.bossBar = el('<div id="boss" class="panel hide"><img alt=""><b></b><div class="meter"><i class="ghost"></i><i class="hp"></i><i class="sh"></i></div></div>', this.root);
-    const ctl = el(`<div id="ctl" class="panel">${[1, 2, 3].map((n) => `<button data-speed="${n}">${n}×</button>`).join('')}<button data-pause>${icon('pause')}</button></div>`, this.root);
-    ctl.addEventListener('click', (e) => { const b = (e.target as Element).closest('button'); if (!b) return; if (b.dataset.speed) app.setSpeed(+b.dataset.speed); else app.openPause(); });
+    const ctl = el(`<div id="ctl"><div class="panel"><button data-pause>${icon('pause')}${icon('play')}</button>${[1, 2, 3].map((n) => `<button data-speed="${n}">${n}×</button>`).join('')}</div><div class="panel"><button data-menu>${icon('menu')}</button></div></div>`, this.root);
+    ctl.addEventListener('click', (e) => { const b = (e.target as Element).closest('button'); if (!b) return; b.blur(); // or the next Space would press it again
+      const n = +(b.dataset.speed ?? 0); const one = [...ctl.querySelectorAll<HTMLElement>('[data-speed]')].filter((x) => x.offsetWidth).length === 1;
+      if (n) app.setSpeed(one && !app.paused ? (n % 3) + 1 : n); // a narrow screen shows only the current speed, and a tap goes to the next one
+      else if ('pause' in b.dataset) app.togglePause(); else app.openMenu(); });
     this.next = el('<div id="next" class="panel side"></div>', this.root);
     this.orders = el('<div id="orders" class="side"></div>', this.root);
     this.bar = el('<div id="bar" class="panel"></div>', this.root);
     const go = el('<div id="go"></div>', this.root);
     this.abil = el(`<button id="abil" class="hide"></button>`, go); this.start = el(`<button id="start" class="btn main">${icon('play')}<span></span><kbd></kbd></button>`, go);
-    this.start.onclick = () => app.startWave(); this.abil.onclick = () => app.toggleAim();
+    this.start.onclick = () => { this.start.blur(); if (app.paused) app.togglePause(); else app.startWave(); }; this.abil.onclick = () => app.toggleAim();
     this.tip = el('<div id="tip" class="panel hide"></div>', this.root); this.sel = el('<div id="sel" class="panel hide"></div>', this.root);
     this.arrow = el(`<div class="arrow hide">${icon('play')}</div>`, ui);
     this.bindBar(); this.bindSel(); this.labels();
@@ -58,8 +61,8 @@ export class Hud {
 
   /** Words that are written once and not every frame. */
   private labels(): void {
-    const h = T.hud, aria = (e: Element, s: string): void => e.setAttribute('aria-label', s); aria(this.hp, h.hp); aria(this.cr, h.credits); aria(this.root.querySelector('[data-pause]')!, h.menu);
-    for (const b of this.root.querySelectorAll<HTMLElement>('[data-speed]')) aria(b, h.speed(+b.dataset.speed!)); this.start.querySelector('span')!.textContent = h.start; this.start.querySelector('kbd')!.textContent = h.space;
+    const h = T.hud, aria = (e: Element, s: string): void => e.setAttribute('aria-label', s); aria(this.hp, h.hp); aria(this.cr, h.credits); aria(this.root.querySelector('[data-menu]')!, h.menu); aria(this.root.querySelector('[data-pause]')!, h.pause);
+    for (const b of this.root.querySelectorAll<HTMLElement>('[data-speed]')) aria(b, h.speed(+b.dataset.speed!)); this.start.querySelector('kbd')!.textContent = h.space;
     const id = this.app.game?.st.commander; if (id) { aria(this.cmd, h.commander(T.commanders[id]!.name)); aria(this.abil, T.commanders[id]!.ability.name); }
   }
   /** The language has changed: everything is written again. */
@@ -178,10 +181,11 @@ export class Hud {
       const cells = this.hp.querySelectorAll('.cells i'); cells.forEach((c, i) => c.classList.toggle('on', i < Math.ceil((st.hp / st.maxHp) * cells.length)));
       setTimeout(() => this.hp.classList.toggle('low', st.hp <= st.maxHp * 0.3), 320);
     }
-    const wave = st.phase === 'wave', t = this.wave.querySelector('.t')!, html = st.endless ? T.hud.wave(st.wave) : T.hud.waveOf(st.wave, FINAL_WAVE); text(t, html);
+    const wave = st.phase === 'wave', t = this.wave.querySelector('.t')!, html = a.paused ? T.hud.paused : st.endless ? T.hud.wave(st.wave) : T.hud.waveOf(st.wave, FINAL_WAVE); text(t, html);
     const left = g.queue.length + g.enemies.length, m = this.wave.querySelector<HTMLElement>('.meter i')!; m.style.transform = `scaleX(${wave && g.total ? Math.max(0, 1 - left / Math.max(left, g.total)) : 0})`;
     for (const b of this.root.querySelectorAll<HTMLElement>('[data-speed]')) b.classList.toggle('on', +b.dataset.speed! === a.settings.speed);
-    this.start.classList.toggle('hide', st.phase !== 'build'); this.abil.classList.toggle('hide', !wave); this.next.classList.toggle('hide', st.phase !== 'build' || a.selected !== null && innerWidth < 640);
+    this.root.classList.toggle('paused', a.paused); const pb = this.root.querySelector<HTMLButtonElement>('[data-pause]')!; pb.disabled = !wave; pb.setAttribute('aria-pressed', String(a.paused));
+    text(this.start.querySelector('span')!, a.paused ? T.hud.resume : T.hud.start); this.start.classList.toggle('hide', st.phase !== 'build' && !a.paused); this.abil.classList.toggle('hide', !wave); this.next.classList.toggle('hide', st.phase !== 'build' || a.selected !== null && innerWidth < 640);
     if (wave) {
       const ready = st.charges > 0; this.abil.style.setProperty('--p', String(ready ? 1 : st.charge / g.commander.ability.charge)); this.abil.classList.toggle('ready', ready); this.abil.classList.toggle('on', a.aiming);
       const n = this.abil.querySelector('.n')!; n.classList.toggle('hide', st.charges < 2); text(n, String(st.charges));

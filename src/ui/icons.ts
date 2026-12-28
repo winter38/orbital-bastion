@@ -4,7 +4,7 @@ const P: Record<string, string> = {
   shield: '<path d="M12 2.5l8 3v6.2c0 4.6-3.2 8.2-8 9.8-4.8-1.6-8-5.2-8-9.8V5.5z"/><path d="M8.5 12l2.5 2.5 4.5-5"/>',
   wave: '<path d="M3 7l4 5-4 5M10 7l4 5-4 5M17 7l4 5-4 5"/>', skull: '<path d="M5 11a7 7 0 1 1 14 0v3l-2 2v3H7v-3l-2-2z"/><path d="M9 11.5h.1M15 11.5h.1M10.5 19v-2M13.5 19v-2"/>',
   gear: '<circle cx="12" cy="12" r="8.6" stroke-width="3.2" stroke-linecap="butt" stroke-dasharray="3.6 3.154"/><circle cx="12" cy="12" r="6.6"/><circle cx="12" cy="12" r="2.2"/>',
-  pause: '<path d="M8 5v14M16 5v14"/>', play: '<path d="M7 4.5l12 7.5-12 7.5z"/>', lock: '<rect x="5" y="11" width="14" height="9" rx="1"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+  menu: '<path d="M4 6.5h16M4 12h16M4 17.5h16"/>', pause: '<path d="M8 5v14M16 5v14"/>', play: '<path d="M7 4.5l12 7.5-12 7.5z"/>', lock: '<rect x="5" y="11" width="14" height="9" rx="1"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
   intel: '<path d="M12 3l9 9-9 9-9-9z"/><circle cx="12" cy="12" r="2.6"/><path d="M12 3v4M12 17v4M3 12h4M17 12h4"/>', road: '<path d="M4 20V9h8V4h8"/><path d="M4 20h.1M8 9h.1M20 4h.1"/>',
   breach: '<path d="M4 20l3-14 5 4 5-4 3 14"/><path d="M12 10v10"/>', range: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="1.5"/><path d="M12 12l6-6"/>',
   damage: '<path d="M12 2l2.2 6.5L21 7l-4.4 5L21 17l-6.8-1.5L12 22l-2.2-6.5L3 17l4.4-5L3 7l6.8 1.5z"/>', rate: '<path d="M4 6h9M4 12h13M4 18h7"/><path d="M17 8l4 4-4 4"/>', air: '<path d="M2 9l8 3 2 7 2-7 8-3-8-1-2-4-2 4z"/>',

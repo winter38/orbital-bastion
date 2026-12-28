@@ -132,7 +132,7 @@ function groundMaterial(w: WorldDef, map: THREE.Texture, use: Ground): THREE.Mes
       #ifdef OUTER
         // Survey marks at the corners of land that can still be scouted.
         vec2 sc = abs(fract((P.xz + .5) / 7.) - .5) * 7.; float mw = max(.022, px * .8), near = max(sc.x, sc.y), arm = min(sc.x, sc.y); float mark = smoothstep(3.5 - mw - px, 3.5 - mw, near) * smoothstep(2.95 - px, 2.95 + px, arm) * (.022 / mw);
-        gEmit += cAccent * mark * .5 * smoothstep(60., 12., length(P.xz));
+        gEmit += cAccent * mark * .13 * (.4 + .9 * vnoise(P * 3.)) * smoothstep(60., 12., length(P.xz)); // faint and worn, like old paint on the ground
       #endif
       diffuseColor.rgb = col;`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = gRough;')

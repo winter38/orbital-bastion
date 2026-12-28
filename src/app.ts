@@ -21,7 +21,11 @@ export function intelFor(st: RunState, cleared: number): number {
 
 export class App {
   view: View; audio = new Audio(); meta: Meta = loadMeta(); settings: Settings = loadSettings(); portraits: Record<string, string>;
-  game: Game | null = null; mode: 'title' | 'run' = 'title'; paused = false;
+  game: Game | null = null; mode: 'title' | 'run' = 'title';
+  /** The fight stands still, but the player still looks around, builds and upgrades. */
+  paused = false;
+  /** The menu of a run is open. Nothing moves behind it. */
+  inMenu = false;
   placing: string | null = null; aiming = false; selected: number | null = null;
   hud: Hud; screens: Screens; stats!: Stats;
   private ghost: { x: number; z: number } | null = null; private mouse = { x: -1, y: -1, over: false };
@@ -40,7 +44,7 @@ export class App {
   // -------------------------------------------------------------------- modes
 
   toTitle(): void {
-    this.flushSave(); this.mode = 'title'; this.paused = false; this.cancel(); this.hud.hide(); this.phaseKey = ''; this.openIn = this.endIn = -1;
+    this.flushSave(); this.mode = 'title'; this.paused = this.inMenu = false; this.cancel(); this.hud.hide(); this.phaseKey = ''; this.openIn = this.endIn = -1;
     this.game = this.demo(); this.view.load(this.game); this.view.title = true; this.audio.mood = 0; this.screens.title();
   }
   /** The fight behind the title: a small strong base that never falls. */
@@ -61,7 +65,7 @@ export class App {
   }
   resume(): void { const s = loadRun(); if (s) { this.begin(new Game(s)); this.stats.event('run_resume'); } else this.screens.title(); }
   private begin(g: Game): void {
-    this.game = g; this.mode = 'run'; this.paused = false; this.view.title = false; this.leaks.clear(); this.screens.close(); this.view.load(g); this.hud.load(); this.phaseKey = ''; this.acc = 0; this.endIn = -1; g.events = []; this.stats.begin(g.st);
+    this.game = g; this.mode = 'run'; this.paused = this.inMenu = false; this.view.title = false; this.leaks.clear(); this.screens.close(); this.view.load(g); this.hud.load(); this.phaseKey = ''; this.acc = 0; this.endIn = -1; g.events = []; this.stats.begin(g.st);
     if (g.st.wave === 1 && !g.st.towers.length) { const w = T.worlds[g.st.world]!; this.hud.banner(w.name, w.rule); this.hud.hint('build', isTouch() ? T.hint.buildTouch : T.hint.build); }
     this.changed();
   }
@@ -78,7 +82,7 @@ export class App {
       const had = m.wins[st.world] ?? 0; if (st.threat + 1 > had) { m.wins[st.world] = st.threat + 1; if (st.threat < MAX_THREAT) news.push(T.result.threat(st.threat + 1)); }
       const next = WORLD_IDS[WORLD_IDS.indexOf(st.world) + 1]; if (had === 0 && next) news.push(T.result.planet(T.worlds[next]!.name)); for (const c of closed) if (commanderOpen(m, c)) news.unshift(T.result.commander(T.commanders[c]!.name));
     }
-    this.saveMeta(); this.cancel(); this.paused = false; this.hud.root.classList.add('off'); this.audio.mood = 0;
+    this.saveMeta(); this.cancel(); this.paused = this.inMenu = false; this.hud.root.classList.add('off'); this.audio.mood = 0;
     this.screens.result({ won, quit, state: st, cleared, intel, news, record, tip: quit ? T.result.quitTip : this.screens.lossTip(this.leaks) });
   }
 
@@ -90,12 +94,15 @@ export class App {
   private flushSave(): void { this.saveIn = -1; const g = this.game; if (this.broken || this.mode !== 'run' || !g || g.over || g.st.phase === 'wave') return; saveRun(g.save()); }
   applySettings(store = true): void { const s = this.settings; this.audio.setVolume(s.sfx, s.music); this.view.shake = s.shake; this.view.flashes = s.flashes; document.documentElement.style.setProperty('--u', String(s.text)); if (store) saveSettings(s); }
   setLang(l: Lang): void { this.settings.lang = l; setLang(l); saveSettings(this.settings); statsLang(); this.hud.relabel(); }
-  setSpeed(n: number): void { this.settings.speed = n; saveSettings(this.settings); this.audio.ui('select'); }
+  setSpeed(n: number): void { if (this.paused) this.setPaused(false); this.settings.speed = n; saveSettings(this.settings); this.audio.ui('select'); }
 
   // ----------------------------------------------------------------- commands
 
-  openPause(): void { if (this.mode !== 'run' || this.screens.open === 'result' || this.screens.open === 'error' || this.endIn >= 0) return; this.flushSave(); this.cancel(); this.paused = true; this.audio.ui('open'); this.screens.pause(); }
-  closePause(): void { this.paused = false; this.audio.ui('close'); this.screens.close(); this.phaseKey = ''; this.changed(0.05); }
+  /** Stops and continues the fight. Between waves nothing moves, so there is nothing to stop. */
+  togglePause(): void { if (this.mode !== 'run' || this.screens.open || this.game!.st.phase !== 'wave') return; this.setPaused(!this.paused); this.audio.ui(this.paused ? 'open' : 'close'); }
+  private setPaused(on: boolean): void { this.paused = on; this.audio.setDuck(on); }
+  openMenu(): void { if (this.mode !== 'run' || this.screens.open === 'result' || this.screens.open === 'error' || this.endIn >= 0) return; this.flushSave(); this.cancel(); this.inMenu = true; this.audio.ui('open'); this.screens.menu(); }
+  closeMenu(): void { this.paused = this.inMenu = false; this.audio.ui('close'); this.screens.close(); this.phaseKey = ''; this.changed(0.05); }
   startWave(): void { const g = this.game!; if (this.screens.open || g.st.phase !== 'build') return; if (!g.st.towers.some((t) => t.type !== 'drill' && t.type !== 'post')) { this.audio.ui('deny'); this.stats.refused('no_tower'); this.hud.banner(T.banner.needTower, T.banner.needTowerSub); return; } this.flushSave(); this.cancel(); g.startWave(); }
   pickTower(id: string): boolean {
     const g = this.game!; if (this.screens.open || !g.st.blueprints.includes(id)) return false;
@@ -140,7 +147,7 @@ export class App {
   crash(e: unknown): void { if (this.broken) return; this.broken = true; console.error(e); this.screens.error(e); }
 
   private frame(dt: number): void {
-    const g = this.game!, run = this.mode === 'run', live = !this.paused, speed = run && g.st.phase === 'wave' ? this.settings.speed : 1;
+    const g = this.game!, run = this.mode === 'run', live = !this.paused && !this.inMenu, speed = run && g.st.phase === 'wave' ? this.settings.speed : 1;
     let sim = 0;
     if (live) { sim = dt * speed; this.acc += sim; let n = 0; while (this.acc >= DT && n++ < 10) { g.step(); this.acc -= DT; this.drain(g); } if (this.acc > DT) this.acc = 0; }
     this.drain(g);
@@ -230,18 +237,18 @@ export class App {
     addEventListener('wheel', (e) => { if (this.mode !== 'run' || (e.target as Element).closest?.('.sheet, #sel, #bar')) return; this.view.cam.dist *= Math.exp(clamp(e.deltaY, -120, 120) * 0.0014); this.bound(); }, { passive: true });
     addEventListener('keydown', (e) => this.key(e)); addEventListener('keyup', (e) => this.keys.delete(e.code));
     addEventListener('blur', () => { this.keys.clear(); at.clear(); }); addEventListener('resize', () => this.view.resize());
-    const away = (): void => { this.flushSave(); if (this.mode === 'run' && this.game!.st.phase === 'wave' && !this.paused && !this.screens.open) this.openPause(); }; document.addEventListener('visibilitychange', () => { if (document.hidden) away(); }); addEventListener('pagehide', () => this.flushSave());
+    const away = (): void => { this.flushSave(); if (this.mode === 'run' && this.game!.st.phase === 'wave' && !this.screens.open) this.setPaused(true); }; document.addEventListener('visibilitychange', () => { if (document.hidden) away(); }); addEventListener('pagehide', () => this.flushSave());
   }
   private key(e: KeyboardEvent): void {
     if (e.ctrlKey || e.metaKey || e.altKey) return; this.audio.unlock(); document.documentElement.classList.remove('touch'); const c = e.code, s = this.screens, o = s.open;
-    if (c === 'Escape') { if (e.repeat) return; if (s.closeTop()) { this.audio.ui('close'); return; } if (o === 'pause') this.closePause(); else if (o === 'setup' || o === 'arsenal') s.title(); else if (this.placing || this.aiming || this.selected !== null) { this.cancel(); this.audio.ui('close'); } else this.openPause(); return; }
+    if (c === 'Escape') { if (e.repeat) return; if (s.closeTop()) { this.audio.ui('close'); return; } if (o === 'menu') this.closeMenu(); else if (o === 'setup' || o === 'arsenal') s.title(); else if (this.placing || this.aiming || this.selected !== null) { this.cancel(); this.audio.ui('close'); } else this.openMenu(); return; }
     if (this.mode !== 'run' || (e.target as Element).matches?.('input')) return; const digit = /^Digit(\d)$/.exec(c), n = digit ? (+digit[1]! + 9) % 10 : -1;
     if (o === 'order') { const b = n >= 0 ? document.querySelectorAll<HTMLElement>('.card')[n] : c === 'KeyR' ? document.querySelector<HTMLElement>('[data-a=re]') : null; if (!e.repeat) b?.click(); return; }
     if (!this.keys.has(c)) this.keys.add(c);
     if (o === 'sector') { if (n >= 0) { s.look(n); this.audio.ui('select'); } if (!e.repeat && (c === 'Enter' || c === 'Space')) { e.preventDefault(); s.takeSector(); } return; }
     if (o || e.repeat) return;
     if (n >= 0) { const id = this.game!.st.blueprints[n]; if (id) { if (this.placing === id) this.cancel(); else this.pickTower(id); } }
-    else if (c === 'Space') { e.preventDefault(); if (this.game!.st.phase === 'build') this.startWave(); else this.openPause(); }
+    else if (c === 'Space') { e.preventDefault(); if (this.game!.st.phase === 'build') this.startWave(); else this.togglePause(); }
     else if (c === 'KeyF') this.toggleAim(); else if (c === 'KeyU') this.upgrade(); else if (c === 'KeyX') this.sell(); else if (c === 'KeyH') this.flyTo(3, 1); else if (c === 'Tab') { e.preventDefault(); this.setSpeed((this.settings.speed % 3) + 1); }
     else if (c === 'KeyT' && this.selected !== null) { const t = this.game!.st.towers.find((x) => x.id === this.selected), l: TargetMode[] = ['first', 'last', 'strong', 'near']; if (t) { this.game!.setMode(t.id, l[(l.indexOf(t.mode) + 1) % 4]!); this.audio.ui('press'); this.saveSoon(); } }
   }

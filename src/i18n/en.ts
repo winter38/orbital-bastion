@@ -106,7 +106,7 @@ export const en = {
   arsenal: { intro: 'Every expedition brings intel, even a lost one. Blueprints bought here can appear among the orders.', have: 'Open' },
   order: { head: 'Choose an order', sub: 'It stays until the end of the expedition', blueprint: 'Blueprint', reroll: (c: number) => `Other orders: ${c}`, skip: (c: number) => `Skip: +${c}`, map: 'Map', back: 'To the orders' },
   sector: { head: 'Where does the road go next?', cells: (k: number) => `<b>+${k}</b> ${k === 1 ? 'cell' : 'cells'}`, breaches: (k: number) => `${k} more ${k === 1 ? 'breach' : 'breaches'}`, take: 'Take the sector' },
-  pause: { head: 'Paused', at: (world: string, wave: number, threat: number) => `${world}, wave ${wave}, threat ${threat}`, restart: ', the wave will restart', end: 'End the expedition', sure: 'Really end it? Press again' },
+  menu: { head: 'Menu', at: (world: string, wave: number, threat: number) => `${world}, wave ${wave}, threat ${threat}`, restart: ', the wave will restart', end: 'End the expedition', sure: 'Really end it? Press again' },
   settings: {
     language: 'Language', sfx: 'Sounds', music: 'Music', shake: 'Camera shake', flash: 'Red flash on damage', full: 'Full', soft: 'Soft', text: 'Text size', small: 'Small', normal: 'Normal', large: 'Large',
     quality: 'Graphics', low: 'Low', medium: 'Medium', high: 'High', fullscreen: 'Full screen', stats: 'Statistics', what: 'what is this', keep: 'Settings will stay', erase: 'Erase progress', sure: 'Erase for good? Press again',
@@ -119,7 +119,7 @@ export const en = {
       ['bolt', 'Plasma', 'Burning and lightning: a blast over an area'], ['chain', 'Superconductor', 'Chill and lightning: a discharge through all neighbours'],
       ['air', 'Wasps', 'Fly in a straight line, and mortars and flamethrowers cannot hit them'], ['credits', 'Credits', 'For enemies, waves and drill rigs on ore. A fork in the road pays at once'],
     ],
-    keys: 'Space: start the wave and pause. 1–9: towers. F: commander ability. U: upgrade. X: sell. Tab: speed. H: to the base. The right mouse button turns the map and cancels.',
+    keys: 'Space: start the wave and pause. You can build and upgrade while paused. Esc: menu. 1–9: towers. F: commander ability. U: upgrade. X: sell. Tab: speed. H: to the base. The right mouse button turns the map and cancels.',
   },
   result: {
     won: 'The base holds', quit: 'Expedition ended', lost: 'The base is lost', rank: (r: string) => `Rank ${r}`, waves: (k: number): string => (k === 1 ? 'wave held' : 'waves held'), kills: 'enemies killed', reactions: (k: number): string => (k === 1 ? 'reaction' : 'reactions'), time: 'battle time',
@@ -129,7 +129,7 @@ export const en = {
   },
   error: { head: 'Something broke', text: 'The game ran into an error. The expedition is saved at the start of the last wave.', load: 'Load the save', copy: 'Copy the error details', copied: 'Copied' },
   hud: {
-    hp: 'Base health', credits: 'Credits', speed: (k: number) => `Speed ${k}`, menu: 'Menu', start: 'Start the wave', space: 'Space', wave: (k: number) => `Wave ${k}`, waveOf: (k: number, all: number) => `Wave ${k} of ${all}`,
+    hp: 'Base health', credits: 'Credits', speed: (k: number) => `Speed ${k}`, menu: 'Menu', pause: 'Pause', paused: 'Paused', resume: 'Continue', start: 'Start the wave', space: 'Space', wave: (k: number) => `Wave ${k}`, waveOf: (k: number, all: number) => `Wave ${k} of ${all}`,
     next: 'Next wave', fresh: 'new', boss: 'boss', blizzard: 'Blizzard: towers reach 15% less', breach: (k: number) => `Breach ${k}`,
     first: 'First', last: 'Last', strong: 'Toughest', near: 'Nearest', target: 'Target', damage: 'Damage', rate: 'Fire rate', range: 'Range', perSec: '/s', hitsAir: 'hits air', income: (k: number) => `+${k} per wave`, short: (k: number) => `${n(k, 'credit', 'credits')} short`, elite: (name: string) => `${name}, elite`,
     boost: 'Neighbour boost', perWave: 'Credits per wave', shots: 'Shots per second', pull: 'Pull', every: (s: string) => `every ${s} s`, splash: 'Blast radius', chain: 'Targets in chain', drones: 'Drones', dealt: 'Damage dealt',

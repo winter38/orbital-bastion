@@ -45,10 +45,15 @@ async function walk(name) {
   if (touch) await hit('#cmd'); else await p.hover('#cmd'); await shot('04-tip', 400); if (touch) await hit('#cmd'); else await p.mouse.move(800, 400);
   if (!touch) { const c = await spot('gun'), q = await cell(c.x, c.z); await hit('.tw[data-id=gun]'); await p.mouse.move(q.x, q.y); await shot('05-placing', 400); await p.keyboard.press('Escape'); }
   await place('gun'); await place('mortar'); await shot('06-built', 500); if (await p.evaluate(() => app.game.st.towers.length) !== 2) { bad++; log('towers were not built'); }
-  await hit('#start'); await shot('07-wave', 5000); await skip("g.st.phase !== 'wave'"); await shot('08-order', 2500);
+  await hit('#start'); await shot('07-wave', 5000);
+  { // The pause stops the fight, but not the building. Space right after a click must not press the button twice.
+    const time = () => p.evaluate(() => app.game.st.stats.time), n = () => p.evaluate(() => app.game.st.towers.length), say = (ok, s) => { if (!ok) { bad++; log(s); } };
+    await hit('#ctl [data-pause]'); const t = await time(), k = await n(); await p.evaluate(() => { app.game.st.credits += 200; }); await place('gun'); await shot('07-paused', 700); say(await time() === t, 'the pause does not stop the fight'); say(await n() === k + 1, 'no building in the pause');
+    await p.keyboard.press('Space'); await p.waitForTimeout(500); say(await time() > t, 'Space does not end the pause'); await hit('#ctl [data-pause]'); await hit('#start'); await p.waitForTimeout(400); say(!(await p.evaluate(() => app.paused)), 'the big button does not end the pause'); if (touch) await p.evaluate(() => document.documentElement.classList.add('touch'));
+  } await skip("g.st.phase !== 'wave'"); await shot('08-order', 2500);
   await hit('[data-a=peek]'); await shot('09-peek', 400); await hit('[data-a=peek]'); await p.waitForTimeout(300); await hit('.card'); await shot('10-sector', 1500); await hit('.opt:nth-child(2)'); await shot('11-sector2', 900); await hit('[data-a=go]'); await shot('12-grown', 2200);
   if (await p.locator('[data-a=skip]').count()) { await hit('[data-a=skip]'); await p.waitForTimeout(500); } // a shipwreck deals one more order
-  await hit('#ctl [data-pause]'); await shot('13-pause'); await hit('[data-a=menu]'); await shot('14-title-resume', 1500); await hit('[data-a=resume]'); await p.waitForTimeout(600); if (await p.evaluate(() => app.game.st.wave) !== 2) { bad++; log('the saved run did not come back'); }
+  await hit('#ctl [data-menu]'); await shot('13-menu'); await hit('[data-a=menu]'); await shot('14-title-resume', 1500); await hit('[data-a=resume]'); await p.waitForTimeout(600); if (await p.evaluate(() => app.game.st.wave) !== 2) { bad++; log('the saved run did not come back'); }
   // A later fight, prepared by the bot.
   await p.evaluate(async () => { const { playRun } = await import('/tools/bot.ts'); app.meta.hints = ['cam', 'up', 'abil', 'r-thermal', 'r-shatter', 'r-plasma', 'r-conduct', 'start', 'build']; const g = playRun(1077, 'good', { waves: 9, world: 'moon', commander: 'gunner', unlocked: ['laser', 'rail', 'hive', 'well'] }).g; if (g.st.phase === 'order') g.pickOrder(null); if (g.st.phase === 'sector') g.pickSector(0); g.st.orders.push('supply', 'heights', 'execute', 'battery'); app.begin(g); });
   const big = await p.evaluate(() => { const t = [...app.game.st.towers].sort((a, b) => b.damage - a.damage)[0]; app.flyTo(t.x, t.z); return { x: t.x, z: t.z }; }); await shot('15-late-build', 1500);

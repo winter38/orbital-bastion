@@ -20,7 +20,8 @@ Needs a browser with WebGL 2. Works with a mouse and keyboard or by touch.
 | --- | --- | --- |
 | Move, turn, zoom the map | drag or WASD, right drag or Q/E, wheel | one finger, two fingers |
 | Build | click a tower (1–9, 0), click a cell | drag a tower onto a cell, or tap twice |
-| Start the wave / pause | Space | button |
+| Start the wave / pause (building works in the pause) | Space | button |
+| Menu | Esc | button |
 | Commander ability | F, then click | round button, then tap |
 | Upgrade / sell / target mode | U / X / T | tower panel |
 | Speed / back to base | Tab / H | buttons |
