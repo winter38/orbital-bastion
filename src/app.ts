@@ -8,6 +8,7 @@ import { Audio } from './audio/audio.ts';
 import { Hud } from './ui/hud.ts';
 import { Screens } from './ui/screens.ts';
 import { isTouch } from './ui/dom.ts';
+import { Stats } from './stats.ts';
 import { clearRun, loadMeta, loadRun, loadSettings, saveMeta, saveRun, saveSettings, type Meta, type Settings } from './save.ts';
 
 const clamp = (v: number, a: number, b: number): number => Math.max(a, Math.min(b, v));
@@ -21,7 +22,7 @@ export class App {
   view: View; audio = new Audio(); meta: Meta = loadMeta(); settings: Settings = loadSettings(); portraits: Record<string, string>;
   game: Game | null = null; mode: 'title' | 'run' = 'title'; paused = false;
   placing: string | null = null; aiming = false; selected: number | null = null;
-  hud: Hud; screens: Screens;
+  hud: Hud; screens: Screens; stats!: Stats;
   private ghost: { x: number; z: number } | null = null; private mouse = { x: -1, y: -1, over: false };
   private acc = 0; private last = 0; private phaseKey = ''; private openIn = -1; private endIn = -1; private saveIn = -1; private leaks = new Map<string, number>(); private broken = false; private keys = new Set<string>(); private foeCheck = 0;
 
@@ -32,7 +33,7 @@ export class App {
     this.view.setQuality(this.settings.quality); this.applySettings(false);
     this.input(canvas); this.toTitle();
   }
-  async start(): Promise<void> { await this.view.warm(); this.audio.score.fetch('menu').catch(() => {}); requestAnimationFrame((t) => { this.last = t; this.tick(t); }); }
+  async start(): Promise<void> { await this.view.warm(); this.stats = new Stats(this); this.audio.score.fetch('menu').catch(() => {}); requestAnimationFrame((t) => { this.last = t; this.tick(t); }); }
 
   // -------------------------------------------------------------------- modes
 
@@ -51,11 +52,12 @@ export class App {
   private demoWave(g: Game): void { g.st.choices = []; g.st.wave = 7; g.st.plan = g.makePlan(7); g.st.phase = 'build'; g.st.hp = g.st.maxHp; g.startWave(); }
 
   newRun(o: { commander: string; world: string; threat: number }): void {
-    const old = loadRun(); if (old) { this.meta.intel += Math.max(0, intelFor(old, old.wave - 1) - (old.paid ?? 0)); clearRun(); }
+    const old = loadRun(); if (old) { this.stats.event('run_end', { result: 'replaced', wave: old.wave, world: old.world, commander: old.commander, threat: old.threat }); this.meta.intel += Math.max(0, intelFor(old, old.wave - 1) - (old.paid ?? 0)); clearRun(); }
     this.meta.runs++; this.saveMeta();
     this.begin(Game.create({ ...o, seed: Math.floor(Math.random() * 2 ** 31), unlocked: this.meta.unlocked }));
+    this.stats.event('run_start', { run: this.meta.runs });
   }
-  resume(): void { const s = loadRun(); if (s) this.begin(new Game(s)); else this.screens.title(); }
+  resume(): void { const s = loadRun(); if (s) { this.begin(new Game(s)); this.stats.event('run_resume'); } else this.screens.title(); }
   private begin(g: Game): void {
     this.game = g; this.mode = 'run'; this.paused = false; this.view.title = false; this.leaks.clear(); this.screens.close(); this.view.load(g); this.hud.load(); this.phaseKey = ''; this.acc = 0; this.endIn = -1; g.events = [];
     if (g.st.wave === 1 && !g.st.towers.length) { this.hud.banner(g.world.name, g.world.rule); this.hud.hint('build', isTouch() ? 'Перетащи <b>автопушку</b> снизу на клетку у дороги' : 'Выбери <b>автопушку</b> внизу и поставь её на клетку у дороги'); }
@@ -66,6 +68,7 @@ export class App {
   /** Ends the run, pays intel once and shows the result. */
   finish(won: boolean, quit = false): void {
     const g = this.game!, st = g.st, m = this.meta, cleared = won ? st.wave : st.wave - 1, news: string[] = [];
+    this.stats.event('run_end', { result: quit ? 'quit' : won ? 'won' : 'lost' }); if (won) this.stats.event('run_won');
     const intel = Math.max(0, intelFor(st, cleared) - (st.paid ?? 0)); st.paid = (st.paid ?? 0) + intel; clearRun(); this.saveIn = -1; m.intel += intel;
     const record = cleared > (m.best[st.world] ?? 0); if (record) m.best[st.world] = cleared;
     if (won) {
@@ -156,6 +159,9 @@ export class App {
       if (this.mode === 'title' && (e.t === 'leak' || e.t === 'lost')) continue;
       this.view.handle(e); if (this.mode !== 'run') continue;
       if (e.t === 'leak') this.leaks.set(e.enemy.kind, (this.leaks.get(e.enemy.kind) ?? 0) + e.amount);
+      if (e.t === 'build' && g.st.wave === 1 && g.st.towers.length === 1) this.stats.event('first_tower');
+      // Named steps, so a funnel in the reports needs no filters.
+      if (e.t === 'wavestart' && [1, 2, 3, 5, 10, 15, FINAL_WAVE].includes(g.st.wave)) this.stats.event(`wave_${g.st.wave}`);
       this.audio.handle(e, this.where); this.hud.handle(e);
     }
   }

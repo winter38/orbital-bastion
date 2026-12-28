@@ -8,6 +8,7 @@ import { WORLDS, WORLD_IDS } from '../sim/content/worlds.ts';
 import { COMMANDERS, COMMANDER_IDS, THREATS, UNLOCKS } from '../sim/content/commanders.ts';
 import type { Quality } from '../render/view.ts';
 import { eraseProgress, loadRun, storageBroken } from '../save.ts';
+import { consent, setConsent } from '../stats.ts';
 import { el, hex, plural, replay } from './dom.ts';
 import { icon, ORDER_ICON } from './icons.ts';
 
@@ -123,11 +124,11 @@ export class Screens {
     const range = (k: string, name: string, v: number): string => `<label for="s-${k}">${name}</label><input id="s-${k}" type="range" min="0" max="1" step=".05" value="${v}" data-k="${k}">`;
     const n = this.sheet(`<header><h2>Настройки</h2><button class="btn" data-a="close">Готово</button></header><div class="set" style="margin-top:18px">${range('sfx', 'Звуки', s.sfx)}${range('music', 'Музыка', s.music)}${range('shake', 'Тряска камеры', s.shake)}
       <span>Красная вспышка при уроне</span>${seg('flashes', [[true, 'Полная'], [false, 'Слабая']], s.flashes)}<span>Размер текста</span>${seg('text', [[0.9, 'Мелкий'], [1, 'Обычный'], [1.15, 'Крупный']], s.text)}<span>Графика</span>${seg('quality', [['low', 'Низкая'], ['medium', 'Средняя'], ['high', 'Высокая']], s.quality)}
-      ${document.fullscreenEnabled ? `<span>Полный экран</span>${seg('full', [[true, 'Да'], [false, 'Нет']], !!document.fullscreenElement)}` : ''}</div>${a.mode === 'title' ? `<div class="end"><span style="color:var(--dim)">Настройки останутся</span><button class="btn danger" data-a="erase">Стереть прогресс</button></div>` : ''}`);
+      ${document.fullscreenEnabled ? `<span>Полный экран</span>${seg('full', [[true, 'Да'], [false, 'Нет']], !!document.fullscreenElement)}` : ''}${consent() === 'off' ? '' : `<span>Статистика <a href="/privacy.html" target="_blank" style="color:var(--cyan)">что это</a></span>${seg('stats', [[true, 'Да'], [false, 'Нет']], consent() === 'yes')}`}</div>${a.mode === 'title' ? `<div class="end"><span style="color:var(--dim)">Настройки останутся</span><button class="btn danger" data-a="erase">Стереть прогресс</button></div>` : ''}`);
     n.addEventListener('input', (e) => { const i = e.target as HTMLInputElement; if (i.dataset.k) { (s as unknown as Record<string, number>)[i.dataset.k] = +i.value; a.applySettings(); if (i.dataset.k === 'sfx') a.audio.ui('tick'); if (i.dataset.k === 'shake') a.view.addTrauma(0.6); } });
     this.on(n, {
       close: () => { a.audio.ui('close'); this.closeTop(); },
-      set: (b) => { const k = b.dataset.k!, raw = b.dataset.v!, v = raw === 'true' ? true : raw === 'false' ? false : Number.isNaN(+raw) ? raw : +raw; a.audio.ui('select'); for (const c of b.parentElement!.children) c.classList.toggle('on', c === b); if (k === 'full') { if (v) void document.documentElement.requestFullscreen().catch(() => {}); else void document.exitFullscreen().catch(() => {}); return; } (s as unknown as Record<string, unknown>)[k] = v; if (k === 'quality') a.view.setQuality(v as Quality); a.applySettings(); },
+      set: (b) => { const k = b.dataset.k!, raw = b.dataset.v!, v = raw === 'true' ? true : raw === 'false' ? false : Number.isNaN(+raw) ? raw : +raw; a.audio.ui('select'); for (const c of b.parentElement!.children) c.classList.toggle('on', c === b); if (k === 'stats') { setConsent(v === true); return; } if (k === 'full') { if (v) void document.documentElement.requestFullscreen().catch(() => {}); else void document.exitFullscreen().catch(() => {}); return; } (s as unknown as Record<string, unknown>)[k] = v; if (k === 'quality') a.view.setQuality(v as Quality); a.applySettings(); },
       erase: (b) => { if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = 'Стереть навсегда? Нажми ещё раз'; a.audio.ui('tick'); return; } eraseProgress(); a.reloadMeta(); a.audio.ui('close'); this.title(); },
     });
   }

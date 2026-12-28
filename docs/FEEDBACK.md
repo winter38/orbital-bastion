@@ -61,3 +61,91 @@ The view behind the battlefield looks empty, even for space. The player wants wh
 This settles the question in item 1: the planets in the sky matter too, not only the ground.
 
 Idea, different for each world: a detailed planet with an atmosphere, moons, rings or a debris belt, a visible nebula and denser stars, ships or wrecks passing in the distance, and several layers of mountains in haze.
+
+## 2026-12-28
+
+### 8. Loading progress
+
+Asked for: the game shows its loading progress.
+
+Now: the page shows only the static title "ORBITAL BASTION" (`#load` in `index.html`) while the code downloads and `View.warm()` compiles the shaders. Nothing tells the player how much is left or that the game is still working.
+
+Idea: a progress bar on that screen with two real parts, the download of the game code and the shader warm-up counted by finished steps. The bar must be plain HTML and CSS in `index.html`, so it appears before the game code arrives. If loading fails, the same screen says so and offers a retry.
+
+### 9. Softer background music
+
+The player finds the background music fairly good compared with the other music, and wants it a little softer. This is about the menu track, the only one they have commented on so far.
+
+Idea: keep the melody and the arrangement. Take some edge off the high frequencies, soften the attacks of the drums and the synth bass, and check the result with `tools/music/look.ts`. Change only the menu track until the player comments on the others.
+
+### 10. Pleasant button sounds, the Back button first
+
+The Back button sounds very synthetic. The sound of pressing a button should be more pleasant too.
+
+Now: `Audio.ui()` in `src/audio/audio.ts` builds every interface sound from plain oscillators and filtered noise. Back plays `close`: a noise sweep and a triangle wave falling from 560 to 280 Hz. An ordinary press plays `press` or `select`.
+
+Idea: replace them with short recorded sounds, such as soft clicks of real switches and keys, two or three variants each with a slight pitch change. Do the whole interface set together (hover, press, select, open, close, deny), otherwise the old sounds will stand out next to the new ones.
+
+### 11. A better interface, and quality of life
+
+The player finds the interface poorly made and wants it rebuilt after established standards. Example: on phones, sound is usually switched off with one tap, but here there are only sliders inside the settings.
+
+Seen on the screenshots of all screens:
+- No mute anywhere. In a run, volume takes three steps: pause, settings, slider.
+- Text is small and panels are small on a large screen: next wave, tower stats, card descriptions.
+- Everything is the same flat dark panel with a thin border, so nothing but the orange button stands out.
+- Settings are one long list. "Erase progress" sits right under the everyday options.
+- On a phone the next wave list, the order icons and the tower panel cover much of the battlefield.
+
+Idea:
+- Sound and music buttons, one tap each, on the title screen and in the pause menu. The volume before muting comes back on the next tap. The M key does the same for all sound. The sliders stay in the settings.
+- Settings split into Sound, Picture and Game, with real switches for yes/no options and "Erase progress" kept apart.
+- Rules to follow: touch targets of at least 44 px, text contrast of at least 4.5:1, a minimum text size, one main action per screen, a separate phone layout.
+- First a review of every screen on desktop and phone, then two or three design drafts for the battle screen, the menu and the settings. The player picks one before the game changes.
+
+Do it together with items 3, 4, 5, 8 and 10, because they touch the same screens.
+
+### 12. Statistics: a funnel in Google Analytics
+
+The player wants to see where people quit and where they stand idle. Chosen service: Google Analytics 4. It is free, needs no server of ours and builds funnels from our own events.
+
+Funnel: page opened, loading finished, new run, first tower built, wave 1 started, wave 5, wave 10 (first boss), wave 20, won. Next to it: lost (wave, planet, commander, threat level), run abandoned (wave, screen), a second run started.
+
+Idle time: one event when the player does nothing for 30 seconds outside the pause, with the screen and the wave.
+
+To settle before building:
+- Done on 2026-12-28: the property and the web stream for winter38.github.io exist. The measurement ID is `G-PJTDQ35WXL`. It is public by design, so it can live in the repository. One stream covers the projects page and all games, so every event carries the name of the game.
+- Visitors from the EU must agree before Analytics stores anything. The game asks once, in both languages, and works the same after a refusal.
+- Refusals and ad blockers hide some players, so read the funnel as shares, not as exact counts.
+- Still to do in Analytics: data retention for events is 2 months, the default. 14 months would let the funnel look further back; the player has not decided yet.
+- No names, emails or free text in the events. Nothing is sent from localhost.
+
+All events go through one small module, so the service can be replaced later and other games can reuse it.
+
+Built on 2026-12-28. `src/stats.ts` says what happens in the game, `stats.js` on the projects page asks for consent and sends it. Events: `game_loaded`, `run_start`, `first_tower`, `wave_1`, `_2`, `_3`, `_5`, `_10`, `_15`, `_20`, `run_won`, `run_end` (result: won, lost, quit, replaced), `run_resume`, `run_left`, `idle`; the projects page adds `details_open` and `project_open`. The funnel report in Analytics uses the first ten steps from `game_loaded` to `run_won`.
+
+Visits of people who refuse Google are counted by Cloudflare Web Analytics, without cookies, with the token of MoneyTracker (same host). Google's own cookieless mode was rejected: its data shows in reports only above 1000 consenting visitors a day, and never in funnels.
+
+### 13. A small cookie banner
+
+Asked for together with the statistics in item 12.
+
+Idea: a small strip at the bottom of the title screen, never during a run and never over the main button. One short sentence and two equal buttons, "Allow" and "No thanks", in both languages. Analytics loads only after "Allow". The answer is remembered and can be changed in the settings.
+
+The projects page and the games share one address, winter38.github.io, so one answer can cover all of them.
+
+Built on 2026-12-28 in `stats.js` of the projects page, with the page "What we collect" (`privacy.html`). The game shows it in Russian until item 5 is done.
+
+The player wants the banner off for now: `ASK = false` in `stats.js`. Until it is on, Google Analytics gets data only from people who allow it in the settings or on `privacy.html`, so the funnel stays almost empty. Cloudflare counts all visits.
+
+### 14. Terms: the games are provided as is
+
+The player wants short terms on the site, so that nobody has grounds for complaints.
+
+Idea: one page on winter38.github.io for all games, in both languages and plain words, with a small link at the bottom of the projects page and in the game settings. This is a draft by us, not by a lawyer.
+- Terms: free hobby projects, provided as is, no warranty, may change or disappear, progress is stored in the browser and can be lost, no liability as far as the law allows.
+- Flashing lights warning, because the game has bright flashes. The setting that softens them is already there.
+- Privacy: what the statistics of item 12 collect, why, for how long, that Google processes them, and how to refuse or change the answer. This part is required once Analytics is on, so it ships together with items 12 and 13. It needs a contact; GitHub issues work without showing an email address.
+- Credits and licences.
+
+Done on 2026-12-28: the build ships `licenses.txt` with the licence texts of three.js and the fonts. Link to it from the credits. The music is generated by our own code. The repository has no licence of its own, so by default others may look at the code but not reuse it; the player decides whether that is right.
