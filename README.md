@@ -1,8 +1,8 @@
 # Orbital Bastion
 
-A 3D tower defense for the browser. You land on a planet, extend the road towards the Swarm after every wave, and hold the base for 20 waves. Runs differ in map, orders and towers; intel earned in each run unlocks commanders and blueprints.
+A 3D tower defense for the browser. You land on a planet, extend the road towards the Swarm after every wave, and hold the base for 20 waves. Runs differ in commander, map, orders and towers; intel earned in each run unlocks blueprints.
 
-**Play in the browser: https://winter38.github.io/orbital-bastion/** (the interface is in Russian for now)
+**Play in the browser: https://winter38.github.io/orbital-bastion/** (English and Russian)
 
 ## Run
 
@@ -29,9 +29,9 @@ Needs a browser with WebGL 2. Works with a mouse and keyboard or by touch.
 
 ```
 npm run check                      # types
-npm test                           # rules, determinism, saves
+npm test                           # rules, determinism, saves, texts in both languages
 npm run bots -- 24                 # balance: 24 bot runs per line, about a minute
-node tools/walk.mjs desktop        # plays through every screen (also laptop, portrait, landscape)
+node tools/walk.mjs desktop        # plays through every screen (also laptop, portrait, landscape; add ru for Russian)
 node tools/phone.mjs 4             # frame times with a 4x slower CPU
 node tools/listen.mjs              # which track plays when, how loud, clean loop points
 ```
@@ -53,6 +53,7 @@ To use a track from a DAW, replace an MP3 and put its tempo and length into `TEM
 - `src/sim/`: the rules. Pure TypeScript with a fixed step and a seeded generator, no DOM and no three.js. `src/sim/content/` holds towers, enemies, orders, planets and commanders as data.
 - `src/render/`: three.js. Reads the simulation and turns its events into effects. All models are built in code.
 - `src/ui/`: HUD and screens in plain DOM.
+- `src/i18n/`: every text of the game, one file per language. `en.ts` sets the type, so a text missing in `ru.ts` does not compile. The loading screen keeps its few words in `index.html`.
 - `src/audio/`: synthesised sound effects, the music player and the rendered tracks.
 - `tools/music/`: the score and its renderer. `songs.ts` holds the notes, `kit.ts` the instruments and the desk, `dsp.ts` the effects.
 - `src/app.ts`: the loop, input, saves and the way between screens.

@@ -17,6 +17,9 @@ import { hologramMaterial, machineMaterial, makeEnvironment, NOISE, uTime } from
 import { cellHeight, Terrain } from './terrain.ts';
 import { droneModel, towerModel } from './tower-models.ts';
 import { enemyModel } from './enemy-models.ts';
+import { T } from '../i18n/index.ts';
+import { COMMANDER_IDS } from '../sim/content/commanders.ts';
+import { commanderModel, COMMANDER_PORTRAIT } from './commander-models.ts';
 
 export type Quality = 'low' | 'medium' | 'high';
 interface TowerVis { aim: number; kick: number; spin: number; spinV: number; build: number; flash: number; arm: THREE.Matrix4; barrel: number; next: number }
@@ -175,15 +178,16 @@ export class View {
   }
 
   /** Compiles every shader once so the first shot does not hitch. The driver works in parallel while the loading screen stays alive. */
-  async warm(): Promise<void> {
+  async warm(step: (done: number, all: number) => void = () => {}): Promise<void> {
     const g = this.game; if (!g) return;
     for (const id of Object.keys(TOWERS)) towerModel(id, 0).parts.forEach((p, i) => this.batch(`t${id}0${i}`, p.geo));
     for (const id of Object.keys(ENEMIES)) { const m = enemyModel(id); this.batch(`e${id}b`, m.body); if (m.limb) this.batch(`e${id}l`, m.limb); }
     this.fx.fireball(3, -50, 3, 0.1, 0.1, C.fire); this.fx.ring(3, -50, 3, 0, 1, 0.1, C.fire);
     // Shaders depend on the target they draw to, so compile for the one the composer uses.
     const all = [this.ghost, this.rangeMesh].map((o) => { const v = o.visible; o.visible = true; return () => { o.visible = v; }; });
-    this.renderer.setRenderTarget(this.composer.readBuffer); const done = this.renderer.compileAsync(this.scene, this.camera); this.renderer.setRenderTarget(null); for (const f of all) f();
-    await done;
+    this.renderer.setRenderTarget(this.composer.readBuffer); const left = [...this.renderer.compile(this.scene, this.camera)] as THREE.Material[], total = left.length; this.renderer.setRenderTarget(null); for (const f of all) f();
+    const busy = (m: THREE.Material): boolean => { const p = (this.renderer.properties.get(m) as { currentProgram?: { isReady(): boolean } }).currentProgram; return !!p && !p.isReady(); };
+    for (;;) { const n = left.filter(busy).length; step(total - n, total); if (!n) return; await new Promise((r) => setTimeout(r, 16)); }
   }
 
   private batch(key: string, geo: THREE.BufferGeometry, mat: THREE.Material = this.mat): Batch {
@@ -582,7 +586,7 @@ export class View {
   }
 
   private react(ev: Extract<GameEvent, { t: 'react' }>): void {
-    const f = this.fx, { x, y, z } = ev; const label = { thermal: 'Термоудар', shatter: 'Раскол', plasma: 'Плазма', conduct: 'Сверхпроводник' }[ev.kind];
+    const f = this.fx, { x, y, z } = ev; const label = T.reactions[ev.kind]!.name;
     this.hooks.text(ev.kind, x, y + 0.5, z, label);
     if (ev.kind === 'thermal') { f.puff(x, y, z, 9, 0.6, C.steam, 1.1, 1.7); f.ring(x, 0.12, z, 0.1, 1, 0.35, C.white, 1.8); f.sparks(x, y, z, 12, 3.6, C.fire); f.light(x, 1, z, C.fire, 14, 0.25); }
     if (ev.kind === 'shatter') { f.sparks(x, y, z, 26, 4.6, C.ice, 0.9, 0.05, 0.6, 2.4); f.ring(x, 0.12, z, 0.1, 1.2, 0.3, C.ice, 2.4); f.puff(x, y, z, 5, 0.5, C.steam, 0.8, 1.3); f.light(x, 1, z, C.ice, 20, 0.25); this.addTrauma(0.22); }
@@ -625,21 +629,23 @@ function shellModel(): THREE.BufferGeometry {
 
 /** Pictures of models for buttons and cards, drawn once at the start. */
 export function makePortraits(): Record<string, string> {
-  const px = 176, canvas = document.createElement('canvas'); const r = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, preserveDrawingBuffer: true });
+  let px = 176; const canvas = document.createElement('canvas'); const r = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, preserveDrawingBuffer: true });
   r.setSize(px, px, false); r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.7;
   const env = makeEnvironment(r, 0x101a2a, 0x8fb8ff, 0xfff0d8, 0x40302a), mat = machineMaterial(), cam = new THREE.PerspectiveCamera(24, 1, 0.1, 50), out: Record<string, string> = {};
-  const shoot = (key: string, build: (add: (g: THREE.BufferGeometry, parent: THREE.Object3D) => THREE.Mesh, root: THREE.Group) => void, yaw: number): void => {
+  const shoot = (key: string, build: (add: (g: THREE.BufferGeometry, parent: THREE.Object3D) => THREE.Mesh, root: THREE.Group) => void, yaw: number, up = 0.42, bust = false): void => {
     const scene = new THREE.Scene(), root = new THREE.Group(); scene.environment = env; const key1 = new THREE.DirectionalLight(0xfff0d8, 3.2); key1.position.set(3, 5, 4); const rim = new THREE.DirectionalLight(0x6ab8ff, 3); rim.position.set(-4, 2, -4); scene.add(root, key1, rim);
     build((g, parent) => { const geo = g.clone(); geo.setAttribute('iFx', new THREE.Float32BufferAttribute(new Float32Array(g.getAttribute('position').count * 4), 4)); const m = new THREE.Mesh(geo, mat); parent.add(m); return m; }, root);
     root.rotation.y = yaw; const box = new THREE.Box3().setFromObject(root), c = box.getCenter(new THREE.Vector3()), R = box.getSize(new THREE.Vector3()).length() / 2;
-    cam.position.copy(c).add(new THREE.Vector3(0, 0.42, 1).normalize().multiplyScalar(R / Math.sin(THREE.MathUtils.degToRad(12)) * 0.93)); cam.lookAt(c); cam.clearViewOffset(); cam.updateMatrixWorld();
+    cam.position.copy(c).add(new THREE.Vector3(0, up, 1).normalize().multiplyScalar(R / Math.sin(THREE.MathUtils.degToRad(12)) * 0.93)); cam.lookAt(c); cam.clearViewOffset(); cam.updateMatrixWorld();
     // Crop to the model's real outline, so small and tall machines fill the picture alike.
     let l = 1, t = 1, rr = -1, bt = -1; const pv = new THREE.Vector3(); root.updateMatrixWorld(true); root.traverse((o) => { if (!(o instanceof THREE.Mesh)) return; const p = o.geometry.getAttribute('position'); for (let i = 0; i < p.count; i += 3) { pv.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld).project(cam); l = Math.min(l, pv.x); rr = Math.max(rr, pv.x); bt = Math.max(bt, pv.y); t = Math.min(t, pv.y); } });
-    const span = (Math.max(rr - l, bt - t) / 2) * px * 1.06, mx = ((l + rr) / 2 + 1) / 2 * px, my = (1 - (t + bt) / 2) / 2 * px; cam.setViewOffset(px, px, mx - span / 2, my - span / 2, span, span);
+    if (bust) { const w = (bt - t) * 0.5; l = -w; rr = w; bt += 0.02; } // head and shoulders, cut by the frame
+    const span = (Math.max(rr - l, bt - t) / 2) * px * (bust ? 1 : 1.06), mx = ((l + rr) / 2 + 1) / 2 * px, my = (1 - (t + bt) / 2) / 2 * px; cam.setViewOffset(px, px, mx - span / 2, my - span / 2, span, span);
     r.render(scene, cam); out[key] = canvas.toDataURL('image/png'); root.traverse((o) => { if (o instanceof THREE.Mesh) o.geometry.dispose(); });
   };
   for (const id of Object.keys(TOWERS)) shoot(id, (add, root) => { const md = towerModel(id, 1), by: Record<string, THREE.Object3D> = {}; for (const p of md.parts) { const o = new THREE.Group(); o.position.set(...p.pivot); if (p.kind === 'pitch') o.rotation.x = md.pitch0; if (p.kind === 'yaw') o.rotation.y = 0; add(p.geo, o); (p.kind === 'pitch' ? by.yaw! : p.kind === 'spin' ? by.pitch! : root).add(o); by[p.kind] = o; } }, 0.65);
   for (const id of Object.keys(ENEMIES)) shoot(id, (add, root) => { const md = enemyModel(id); add(md.body, root); for (const l of md.limbs) { const m = add(md.limb!, root); m.position.set(...l.at); m.rotation.y = l.yaw; } if (md.spin) { const m = add(md.spin.geo, root); m.position.set(...md.spin.at); m.rotation.x = md.spin.tilt ?? 0; } if (md.segment) for (let k = 1; k < 4; k++) add(md.segment, root).position.z = -k * 0.4; }, 0.6);
+  px = 288; r.setSize(px, px, false); for (const id of COMMANDER_IDS) shoot(COMMANDER_PORTRAIT + id, (add, root) => { add(commanderModel(id), root); }, 0.36, 0.06, true);
   env.dispose(); r.dispose(); r.forceContextLoss();
   return out;
 }

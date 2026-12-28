@@ -1,4 +1,5 @@
 import type { App } from './app.ts';
+import { T } from './i18n/index.ts';
 
 /**
  * Tells the shared statistics of winter38.github.io (stats.js in that repository) what happens in a run.
@@ -14,12 +15,14 @@ const tell = (...c: unknown[]): void => { if (location.hostname === HOST) { cons
 export const consent = (): 'yes' | 'no' | 'off' => (!box.siteStats?.ready ? 'off' : box.siteStats.answer === 'yes' ? 'yes' : 'no');
 export const setConsent = (on: boolean): void => tell('consent', on);
 
+export const statsLang = (): void => tell('lang', T.code);
+
 export class Stats {
   private app: App; private quiet = 0; private idle = false; private asked: boolean | null = null; private left = false;
 
   constructor(app: App) {
     this.app = app; if (location.hostname !== HOST) return;
-    const s = document.createElement('script'); s.src = '/stats.js'; Object.assign(s.dataset, { game: 'orbital-bastion', lang: 'ru', place: 'top', ask: 'wait' }); document.head.append(s);
+    const s = document.createElement('script'); s.src = '/stats.js'; Object.assign(s.dataset, { game: 'orbital-bastion', lang: T.code, place: 'top', ask: 'wait' }); document.head.append(s);
     this.event('game_loaded', { ms: Math.round(performance.now()) });
     for (const t of ['pointerdown', 'pointermove', 'keydown', 'wheel']) addEventListener(t, () => { this.quiet = 0; this.idle = false; }, { capture: true, passive: true });
     setInterval(() => this.second(), 1000);

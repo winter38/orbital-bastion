@@ -12,5 +12,19 @@ const licenses = (): Plugin => ({
   transformIndexHtml: () => [{ tag: 'link', attrs: { rel: 'license', href: './licenses.txt' }, injectTo: 'head' }],
 });
 
+/** Hands the entry script to the loading bar in index.html, which counts its bytes. The style sheet moves below the bar, so it does not hold the bar back. */
+const loader = (): Plugin => ({
+  name: 'loader', apply: 'build',
+  transformIndexHtml: {
+    order: 'post',
+    handler(html, { bundle }) {
+      const tag = /\s*<script type="module"[^>]*src="([^"]+)"[^>]*><\/script>/, url = tag.exec(html)?.[1], chunk = Object.values(bundle ?? {}).find((c) => c.type === 'chunk' && c.isEntry);
+      if (!url || chunk?.type !== 'chunk') throw new Error('loader: no entry script in index.html');
+      const css = /\s*<link rel="stylesheet"[^>]*>/, sheet = css.exec(html)?.[0].trim() ?? '';
+      return html.replace(tag, '').replace(css, '').replace('</body>', () => `  <script>boot.load(${JSON.stringify(url)}, ${Buffer.byteLength(chunk.code)})</script>\n  ${sheet}\n</body>`);
+    },
+  },
+});
+
 // Relative base: the build can be opened from any folder of a static host.
-export default defineConfig({ base: './', plugins: [licenses()], build: { target: 'es2022', chunkSizeWarningLimit: 1200 } });
+export default defineConfig({ base: './', plugins: [licenses(), loader()], build: { target: 'es2022', chunkSizeWarningLimit: 1200 } });

@@ -8,7 +8,11 @@ import { ENEMIES } from '../src/sim/content/enemies.ts';
 import { ORDERS, ORDER_IDS } from '../src/sim/content/orders.ts';
 import { BEHAVIORS } from '../src/sim/behaviors.ts';
 import { playRun } from './bot.ts';
-import { existsSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { LANGS } from '../src/i18n/index.ts';
+import { COMMANDER_IDS, MAX_THREAT } from '../src/sim/content/commanders.ts';
+import { TRAITS } from '../src/sim/map.ts';
+import { commanderOpen, loadMeta, saveMeta } from '../src/save.ts';
 import { WORLD_IDS } from '../src/sim/content/worlds.ts';
 import { LOOP_PAD, TEMPO } from '../src/audio/music.ts';
 import { SONGS, TRACKS } from './music/songs.ts';
@@ -197,4 +201,33 @@ test('music: the player knows the tempo and length of every song, and every plan
   assert.equal(LOOP_PAD, PAD);
   for (const w of WORLD_IDS) for (const s of ['calm', 'fight']) assert.ok(TRACKS.some((t) => t.id === `${w}-${s}`), `${w}-${s}`);
   for (const t of TRACKS) { const f = `src/audio/music/${t.id}.mp3`; assert.ok(existsSync(f) && statSync(f).size > 1e5, f); }
+});
+
+test('every text exists in both languages, and every rule of the game has its words', () => {
+  const { en, ru } = LANGS, cyr = /[А-Яа-яЁё]/, problems: string[] = [];
+  const say = (f: unknown): string => String((f as (...a: unknown[]) => string)(...['2', '3', '4'].slice(0, (f as () => void).length)));
+  const same = (a: unknown, b: unknown, path: string): void => {
+    if (typeof a !== typeof b || Array.isArray(a) !== Array.isArray(b)) { problems.push(`${path}: different kinds`); return; }
+    if (typeof a === 'object' && a && b) { const ka = Object.keys(a), kb = Object.keys(b); for (const k of new Set([...ka, ...kb])) if (!ka.includes(k) || !kb.includes(k)) problems.push(`${path}.${k}: missing in ${ka.includes(k) ? 'ru' : 'en'}`); else same((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k], `${path}.${k}`); return; }
+    const x = typeof a === 'function' ? say(a) : String(a), y = typeof b === 'function' ? say(b) : String(b), plain = /^(code|self|point)$/.test(path.slice(1)) || /\.list\.\d+\.0$/.test(path);
+    if (!x.trim() || !y.trim()) problems.push(`${path}: empty`); if (plain) return;
+    if (cyr.test(x)) problems.push(`${path}: Russian in the English text`); if (!cyr.test(y)) problems.push(`${path}: not translated, "${y}"`);
+    const tags = (s: string): number => s.split('<b>').length + s.split('</b>').length; if (tags(x) !== tags(y) && !path.includes('hint')) problems.push(`${path}: different bold marks`);
+  };
+  same(en, ru, ''); assert.deepEqual(problems, []);
+  const has = (group: Record<string, unknown>, ids: string[]): void => assert.deepEqual(Object.keys(group).sort(), [...ids].sort());
+  has(en.towers, TOWER_IDS); has(en.enemies, Object.keys(ENEMIES)); has(en.orders, ORDER_IDS.filter((o) => !ORDERS[o]!.tower)); has(en.worlds, WORLD_IDS); has(en.commanders, COMMANDER_IDS); has(en.traits, Object.keys(TRAITS));
+  assert.equal(en.threats.length, MAX_THREAT + 1); assert.equal(ru.threats.length, MAX_THREAT + 1);
+});
+
+test('no words for the player are left in the code', () => {
+  const walk = (d: string): string[] => readdirSync(d, { withFileTypes: true }).flatMap((f) => (f.isDirectory() ? walk(`${d}/${f.name}`) : /\.(ts|css)$/.test(f.name) ? [`${d}/${f.name}`] : []));
+  assert.deepEqual(walk('src').filter((f) => f !== 'src/i18n/ru.ts' && /[А-Яа-яЁё]/.test(readFileSync(f, 'utf8'))), []);
+});
+
+test('the engineer is free: whoever bought him gets the intel back once, and the physicist opens with the first victory', () => {
+  const store = new Map<string, string>(); Object.assign(globalThis, { localStorage: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) } });
+  store.set('beachhead.meta', JSON.stringify({ version: 1, intel: 10, unlocked: ['engineer', 'laser'], wins: {}, best: {}, runs: 3, hints: [], orders: [] }));
+  const m = loadMeta(); assert.equal(m.intel, 35); assert.deepEqual(m.unlocked, ['laser']); saveMeta(m); assert.equal(loadMeta().intel, 35);
+  assert.deepEqual(COMMANDER_IDS.filter((c) => commanderOpen(m, c)), ['gunner', 'engineer']); m.wins.moon = 1; assert.ok(commanderOpen(m, 'physicist'));
 });

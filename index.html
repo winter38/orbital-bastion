@@ -1,16 +1,56 @@
 <!doctype html>
-<html lang="ru">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
   <meta name="theme-color" content="#05070b">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%2305070b' d='M0 0h24v24H0z'/%3E%3Cpath fill='%23ffb03a' d='M12 3l8 5v8l-8 5-8-5V8z'/%3E%3Cpath fill='%2305070b' d='M12 8l4 2.500v4L12 17l-4-2.500v-4z'/%3E%3C/svg%3E">
   <title>Orbital Bastion</title>
-  <meta name="claude:search" content="Orbital Bastion: a 3D tower defense game in Russian about a military landing on hostile planets. The player extends a road towards a machine swarm after every wave, builds and upgrades towers, combines cold, fire and lightning, and holds a base for 20 waves. Dark sci-fi look, roguelite runs, mouse, keyboard and touch.">
+  <meta name="claude:search" content="Orbital Bastion: a 3D tower defense game in English and Russian about a military landing on hostile planets. The player extends a road towards a machine swarm after every wave, builds and upgrades towers, combines cold, fire and lightning, and holds a base for 20 waves. Dark sci-fi look, roguelite runs, mouse, keyboard and touch.">
+  <style>
+    /* The loading screen works before any other file has arrived, so its look lives here. */
+    body { margin: 0; background: #05070b; }
+    #load { position: absolute; inset: 0; z-index: 9; display: grid; place-items: center; background: radial-gradient(circle at 50% 42%, #14202e, #05070b 62%); color: #e9f1f6; font: 600 17px/1.35 'Tektur Variable', 'Segoe UI', system-ui, sans-serif; text-align: center; transition: opacity .6s; pointer-events: auto; }
+    #load.done { opacity: 0; pointer-events: none; }
+    #load > div { width: min(420px, 80vw); }
+    #load b { display: block; font-size: clamp(26px, 7vw, 40px); line-height: 1; letter-spacing: .02em; }
+    #load .bar { height: 8px; margin: 26px 0 12px; background: rgb(150 190 215 / .18); overflow: hidden; }
+    #load .bar i { display: block; height: 100%; background: linear-gradient(90deg, #ffa21f, #ffd07a); transform: scaleX(var(--p, .02)); transform-origin: 0 50%; transition: transform .35s ease-out; }
+    #load p { margin: 0; color: #a9bac7; display: flex; justify-content: space-between; gap: 16px; }
+    #load .err p { display: block; color: #ffc3ba; margin-top: 22px; } #load .err .bar { display: none; }
+    #load button { display: none; margin: 18px auto 0; min-height: 48px; padding: 0 26px; font: inherit; color: #1d1202; background: #ffb03a; border: 0; cursor: pointer; } #load .err button { display: block; }
+  </style>
 </head>
 <body>
   <canvas id="view"></canvas>
-  <div id="ui"><div id="load">ORBITAL BASTION</div></div>
+  <div id="ui"><div id="load"><div><b>ORBITAL BASTION</b><div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100"><i></i></div><p role="status"><span></span><span></span></p><button type="button" onclick="location.reload()"></button></div></div></div>
+  <script>
+    // The loading bar. Its first part follows the download of the game code, the rest is moved on by src/main.ts.
+    window.boot = (() => {
+      const TEXT = {
+        en: { code: 'Loading the game', make: 'Building the planet', shaders: 'Preparing the graphics', net: 'The game did not load. Check the connection and try again.', start: 'The game could not start. It needs a browser with WebGL 2 and graphics acceleration turned on.', retry: 'Try again' },
+        ru: { code: 'Загружаем игру', make: 'Собираем планету', shaders: 'Готовим графику', net: 'Игра не загрузилась. Проверь соединение и попробуй ещё раз.', start: 'Игра не запустилась. Нужен браузер с WebGL 2 и включённым ускорением графики.', retry: 'Попробовать ещё раз' },
+      };
+      const read = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
+      let lang = read('projects.lang'); try { lang = JSON.parse(read('beachhead.settings')).lang ?? lang; } catch { /* first visit */ }
+      if (!(lang in TEXT)) lang = 'en'; document.documentElement.lang = lang;
+      const t = TEXT[lang], box = document.getElementById('load').firstElementChild, bar = box.querySelector('.bar'), [what, much] = box.querySelectorAll('span'); let shown = 0;
+      const boot = {
+        /** part: 0 to 1. The bar never goes back. */
+        set(part, step) { shown = Math.max(shown, Math.min(1, part)); const p = Math.round(shown * 100); bar.style.setProperty('--p', Math.max(.02, shown)); bar.setAttribute('aria-valuenow', p); what.textContent = t[step]; much.textContent = p + '%'; },
+        fail(why, e) { if (e) console.error(e); box.className = 'err'; box.querySelector('p').textContent = t[why]; box.querySelector('button').textContent = t.retry; },
+        /** Used by the build: fetches the code to count its bytes, then runs it from the browser's cache. */
+        async load(url, size) {
+          try {
+            const r = await fetch(url); if (!r.ok) throw new Error(url + ': ' + r.status);
+            const from = r.body.getReader(); for (let got = 0; ;) { const { done, value } = await from.read(); if (done) break; got += value.length; boot.set(.5 * got / size, 'code'); }
+          } catch (e) { boot.fail('net', e); return; }
+          try { await import(url); } catch (e) { boot.fail('start', e); }
+        },
+      };
+      boot.set(0, 'code'); return boot;
+    })();
+  </script>
   <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

@@ -15,11 +15,12 @@ holds it against a machine Swarm while the front line keeps growing.
 ## Loop
 
 `order (1 of 3) -> sector (1 of up to 3) -> build -> wave -> ...` A run is 20 waves, with a boss on 10 and 20.
-After a win the player may continue in endless mode. Runs pay intel, which unlocks commanders and blueprints.
+After a win the player may continue in endless mode. Runs pay intel, which unlocks blueprints.
+A run starts with a commander: Grom and Bolt are open, Volt opens after the first win.
 
 ## Glossary (one name per thing)
 
-| Code | Interface | Meaning |
+| Code and English | Russian | Meaning |
 | --- | --- | --- |
 | `sector` | сектор | 7x7 cell piece of the map |
 | `breach` | прорыв | open road end where the Swarm enters |
@@ -40,10 +41,10 @@ After a win the player may continue in endless mode. Runs pay intel, which unloc
 
 | Reaction | Trigger | Effect |
 | --- | --- | --- |
-| Термоудар | fire meets chill of 40+ | burst damage, half of the armor is gone for good |
-| Раскол | heavy hit on a frozen enemy | the hit deals 2.5x and ends the freeze |
-| Плазма | shock and burn on one enemy | explosion around it |
-| Сверхпроводник | shock meets chill of 40+ | damage and chill jump to three neighbours |
+| Heat shock (Термоудар) | fire meets chill of 40+ | burst damage, half of the armor is gone for good |
+| Shatter (Раскол) | heavy hit on a frozen enemy | the hit deals 2.5x and ends the freeze |
+| Plasma (Плазма) | shock and burn on one enemy | explosion around it |
+| Superconductor (Сверхпроводник) | shock meets chill of 40+ | damage and chill jump to three neighbours |
 
 ## Architecture
 
@@ -51,6 +52,7 @@ After a win the player may continue in endless mode. Runs pay intel, which unloc
   The same seed and the same commands replay the same run, so bots can play it in Node.
 - `src/sim/content`: data only. New towers, enemies, orders, worlds and commanders start here.
 - `src/render`: reads the sim, never writes to it. Listens to `game.events` for effects.
+- `src/i18n`: all texts, English and Russian. The sim holds ids only.
 - `src/ui`: DOM interface. Calls sim commands, which return `false` when they are not allowed.
 - `src/audio`: synthesised sound effects (`audio.ts`) and the music player (`music.ts`).
 - `src/app.ts`: the loop, input, camera and the way between screens. `src/save.ts`: run, progress and settings, each with its own key; the run and progress keep a backup copy.
@@ -92,6 +94,7 @@ Pause makes the music quiet and dull. Orbital strikes push it down for a moment.
 
 ## How to extend
 
+- **Texts:** every new tower, enemy, order, world or commander needs its words in `src/i18n/en.ts` and `ru.ts`; `npm test` lists what is missing.
 - **Tower:** a row in `content/towers.ts`, a behaviour in `sim/behaviors.ts`, a model in `render/tower-models.ts`.
 - **Enemy:** a row in `content/enemies.ts` (its `job` hook goes to `game.ts`), a model in `render/enemy-models.ts`.
 - **Order:** a row in `content/orders.ts`. Rules read `game.has('id')`.

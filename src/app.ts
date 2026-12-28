@@ -1,15 +1,16 @@
 import { DT, FINAL_WAVE, Game } from './sim/game.ts';
 import type { RunState, Spec, TargetMode } from './sim/types.ts';
-import { THREATS } from './sim/content/commanders.ts';
+import { COMMANDER_IDS, MAX_THREAT } from './sim/content/commanders.ts';
 import { TOWERS } from './sim/content/towers.ts';
-import { WORLD_IDS, WORLDS } from './sim/content/worlds.ts';
-import { makePortraits, View } from './render/view.ts';
+import { WORLD_IDS } from './sim/content/worlds.ts';
+import { View } from './render/view.ts';
 import { Audio } from './audio/audio.ts';
 import { Hud } from './ui/hud.ts';
 import { Screens } from './ui/screens.ts';
 import { isTouch } from './ui/dom.ts';
-import { Stats } from './stats.ts';
-import { clearRun, loadMeta, loadRun, loadSettings, saveMeta, saveRun, saveSettings, type Meta, type Settings } from './save.ts';
+import { Stats, statsLang } from './stats.ts';
+import { setLang, T, type Lang } from './i18n/index.ts';
+import { clearRun, commanderOpen, loadMeta, loadRun, loadSettings, saveMeta, saveRun, saveSettings, type Meta, type Settings } from './save.ts';
 
 const clamp = (v: number, a: number, b: number): number => Math.max(a, Math.min(b, v));
 
@@ -26,14 +27,15 @@ export class App {
   private ghost: { x: number; z: number } | null = null; private mouse = { x: -1, y: -1, over: false };
   private acc = 0; private last = 0; private phaseKey = ''; private openIn = -1; private endIn = -1; private saveIn = -1; private leaks = new Map<string, number>(); private broken = false; private keys = new Set<string>(); private foeCheck = 0;
 
-  constructor(canvas: HTMLCanvasElement, ui: HTMLElement) {
-    this.portraits = makePortraits();
+  constructor(canvas: HTMLCanvasElement, ui: HTMLElement, portraits: Record<string, string>) {
+    this.portraits = portraits; setLang(this.settings.lang);
     this.hud = new Hud(this, ui); this.screens = new Screens(this, ui);
     this.view = new View(canvas, { text: (k, x, y, z, l) => this.hud.say(k, x, y, z, l), hurt: () => {} });
     this.view.setQuality(this.settings.quality); this.applySettings(false);
     this.input(canvas); this.toTitle();
   }
-  async start(): Promise<void> { await this.view.warm(); this.stats = new Stats(this); this.audio.score.fetch('menu').catch(() => {}); requestAnimationFrame((t) => { this.last = t; this.tick(t); }); }
+  /** `step` hears how many shaders are ready. */
+  async start(step?: (done: number, all: number) => void): Promise<void> { await this.view.warm(step); this.stats = new Stats(this); this.audio.score.fetch('menu').catch(() => {}); requestAnimationFrame((t) => { this.last = t; this.tick(t); }); }
 
   // -------------------------------------------------------------------- modes
 
@@ -60,7 +62,7 @@ export class App {
   resume(): void { const s = loadRun(); if (s) { this.begin(new Game(s)); this.stats.event('run_resume'); } else this.screens.title(); }
   private begin(g: Game): void {
     this.game = g; this.mode = 'run'; this.paused = false; this.view.title = false; this.leaks.clear(); this.screens.close(); this.view.load(g); this.hud.load(); this.phaseKey = ''; this.acc = 0; this.endIn = -1; g.events = [];
-    if (g.st.wave === 1 && !g.st.towers.length) { this.hud.banner(g.world.name, g.world.rule); this.hud.hint('build', isTouch() ? 'Перетащи <b>автопушку</b> снизу на клетку у дороги' : 'Выбери <b>автопушку</b> внизу и поставь её на клетку у дороги'); }
+    if (g.st.wave === 1 && !g.st.towers.length) { const w = T.worlds[g.st.world]!; this.hud.banner(w.name, w.rule); this.hud.hint('build', isTouch() ? T.hint.buildTouch : T.hint.build); }
     this.changed();
   }
   endless(): void { const g = this.game!; if (g.goEndless()) { this.screens.close(); this.hud.root.classList.remove('off'); this.changed(); } }
@@ -70,13 +72,13 @@ export class App {
     const g = this.game!, st = g.st, m = this.meta, cleared = won ? st.wave : st.wave - 1, news: string[] = [];
     this.stats.event('run_end', { result: quit ? 'quit' : won ? 'won' : 'lost' }); if (won) this.stats.event('run_won');
     const intel = Math.max(0, intelFor(st, cleared) - (st.paid ?? 0)); st.paid = (st.paid ?? 0) + intel; clearRun(); this.saveIn = -1; m.intel += intel;
-    const record = cleared > (m.best[st.world] ?? 0); if (record) m.best[st.world] = cleared;
+    const closed = COMMANDER_IDS.filter((c) => !commanderOpen(m, c)), record = cleared > (m.best[st.world] ?? 0); if (record) m.best[st.world] = cleared;
     if (won) {
-      const had = m.wins[st.world] ?? 0; if (st.threat + 1 > had) { m.wins[st.world] = st.threat + 1; if (st.threat + 1 < THREATS.length) news.push(`Открыта угроза ${st.threat + 1}`); }
-      const next = WORLD_IDS[WORLD_IDS.indexOf(st.world) + 1]; if (had === 0 && next) news.push(`Открыта планета ${WORLDS[next]!.name}`);
+      const had = m.wins[st.world] ?? 0; if (st.threat + 1 > had) { m.wins[st.world] = st.threat + 1; if (st.threat < MAX_THREAT) news.push(T.result.threat(st.threat + 1)); }
+      const next = WORLD_IDS[WORLD_IDS.indexOf(st.world) + 1]; if (had === 0 && next) news.push(T.result.planet(T.worlds[next]!.name)); for (const c of closed) if (commanderOpen(m, c)) news.unshift(T.result.commander(T.commanders[c]!.name));
     }
     this.saveMeta(); this.cancel(); this.paused = false; this.hud.root.classList.add('off'); this.audio.mood = 0;
-    this.screens.result({ won, quit, state: st, cleared, intel, news, record, tip: quit ? 'Разведданные за отбитые волны начислены.' : this.screens.lossTip(this.leaks) });
+    this.screens.result({ won, quit, state: st, cleared, intel, news, record, tip: quit ? T.result.quitTip : this.screens.lossTip(this.leaks) });
   }
 
   // --------------------------------------------------------------------- save
@@ -86,13 +88,14 @@ export class App {
   saveSoon(): void { this.saveIn = 0.4; }
   private flushSave(): void { this.saveIn = -1; const g = this.game; if (this.broken || this.mode !== 'run' || !g || g.over || g.st.phase === 'wave') return; saveRun(g.save()); }
   applySettings(store = true): void { const s = this.settings; this.audio.setVolume(s.sfx, s.music); this.view.shake = s.shake; this.view.flashes = s.flashes; document.documentElement.style.setProperty('--u', String(s.text)); if (store) saveSettings(s); }
+  setLang(l: Lang): void { this.settings.lang = l; setLang(l); saveSettings(this.settings); statsLang(); this.hud.relabel(); }
   setSpeed(n: number): void { this.settings.speed = n; saveSettings(this.settings); this.audio.ui('select'); }
 
   // ----------------------------------------------------------------- commands
 
   openPause(): void { if (this.mode !== 'run' || this.screens.open === 'result' || this.screens.open === 'error' || this.endIn >= 0) return; this.flushSave(); this.cancel(); this.paused = true; this.audio.ui('open'); this.screens.pause(); }
   closePause(): void { this.paused = false; this.audio.ui('close'); this.screens.close(); this.phaseKey = ''; this.changed(0.05); }
-  startWave(): void { const g = this.game!; if (this.screens.open || g.st.phase !== 'build') return; if (!g.st.towers.some((t) => t.type !== 'drill' && t.type !== 'post')) { this.audio.ui('deny'); this.hud.banner('Нужна башня', 'Поставь хотя бы одну у дороги'); return; } this.flushSave(); this.cancel(); g.startWave(); }
+  startWave(): void { const g = this.game!; if (this.screens.open || g.st.phase !== 'build') return; if (!g.st.towers.some((t) => t.type !== 'drill' && t.type !== 'post')) { this.audio.ui('deny'); this.hud.banner(T.banner.needTower, T.banner.needTowerSub); return; } this.flushSave(); this.cancel(); g.startWave(); }
   pickTower(id: string): boolean {
     const g = this.game!; if (this.screens.open || !g.st.blueprints.includes(id)) return false;
     if (g.st.credits < g.buildCost(id)) { this.audio.ui('deny'); this.hud.denyBar(id); this.hud.towerTip(id); return false; }
@@ -103,7 +106,7 @@ export class App {
   placeHere(drop = false): void {
     const g = this.game!, id = this.placing, c = this.ghost; if (!id) return;
     if (c && g.build(id, c.x, c.z)) { this.saveSoon(); if (drop || isTouch() || g.st.credits < g.buildCost(id)) this.cancel(); else this.ghost = null; return; }
-    this.audio.ui('deny'); if (id === 'drill' && c) this.hud.banner('Буровой нужна руда', 'Подсвеченные клетки с кристаллами'); if (drop) this.cancel();
+    this.audio.ui('deny'); if (id === 'drill' && c) this.hud.banner(T.banner.needOre, T.banner.needOreSub); if (drop) this.cancel();
   }
   cancel(): void { this.placing = null; this.aiming = false; this.selected = null; this.ghost = null; this.hud?.hideTip(); if (this.view?.terrain) { this.view.setGhost(null); this.view.setRange(null); } }
   select(id: number | null): void { this.cancel(); this.selected = id; if (id !== null) this.audio.ui('select'); }
@@ -111,7 +114,7 @@ export class App {
   upgrade(): void { if (this.selected !== null) this.act(this.game!.upgrade(this.selected)); }
   specialise(s: Spec): void { if (this.selected !== null) this.act(this.game!.specialise(this.selected, s)); }
   sell(): void { if (this.selected !== null && this.game!.sell(this.selected)) { this.cancel(); this.saveSoon(); } }
-  toggleAim(): void { const g = this.game!; if (this.aiming) { this.cancel(); return; } if (!g.abilityReady() || this.screens.open) { this.audio.ui('deny'); return; } this.cancel(); this.aiming = true; this.audio.ui('select'); if (isTouch()) this.hud.hint('aim', 'Нажми на место удара', 3); }
+  toggleAim(): void { const g = this.game!; if (this.aiming) { this.cancel(); return; } if (!g.abilityReady() || this.screens.open) { this.audio.ui('deny'); return; } this.cancel(); this.aiming = true; this.audio.ui('select'); if (isTouch()) this.hud.hint('aim', T.hint.aim, 3); }
   /** Moves the camera because the player asked for it. */
   flyTo(x: number, z: number, dist?: number): void { Object.assign(this.view.cam, { x, z }); if (dist) this.view.cam.dist = Math.max(this.view.cam.dist, dist); }
 
@@ -121,7 +124,7 @@ export class App {
     const from = this.phaseKey.split(':')[0]; this.phaseKey = key;
     this.audio.world = st.world; if (st.phase === 'wave') { this.audio.mood = 2; return; }
     this.audio.mood = 1;
-    if (st.phase === 'build') { this.screens.close(); this.flushSave(); if (st.towers.some((t) => t.level < 2 && st.credits >= g.upgradeCost(t)) && st.wave > 1) this.hud.hint('up', 'Кредитов хватает на улучшение: <b>нажми на башню</b>', 9); return; }
+    if (st.phase === 'build') { this.screens.close(); this.flushSave(); if (st.towers.some((t) => t.level < 2 && st.credits >= g.upgradeCost(t)) && st.wave > 1) this.hud.hint('up', T.hint.up, 9); return; }
     if (st.phase === 'order' || st.phase === 'sector') { this.flushSave(); if (this.screens.open) this.screens.close(); this.cancel(); this.openIn = wait ?? (from === 'wave' ? 1.7 : from === 'order' && st.phase === 'order' ? 0.02 : 0.3); return; }
     if (st.phase === 'won') this.endIn = 2.4; if (st.phase === 'lost') this.endIn = 2.8;
   }
@@ -147,7 +150,7 @@ export class App {
       if (live && this.openIn >= 0) { this.openIn -= dt; if (this.openIn < 0) { if (g.st.phase === 'order') this.screens.order(); else if (g.st.phase === 'sector') this.screens.sector(); } }
       if (this.endIn >= 0) { this.endIn -= dt; if (this.endIn < 0) this.finish(g.st.phase === 'won'); }
       if (this.saveIn >= 0) { this.saveIn -= dt; if (this.saveIn < 0) this.flushSave(); }
-      if (g.abilityReady() && g.enemies.length > 4) this.hud.hint('abil', `<b>${g.commander.ability.name}</b> готов: ${isTouch() ? 'нажми круглую кнопку, потом место на карте' : 'клавиша <b>F</b>, потом место на карте'}`);
+      if (g.abilityReady() && g.enemies.length > 4) this.hud.hint('abil', (isTouch() ? T.hint.abilityTouch : T.hint.ability)(T.commanders[g.st.commander]!.ability.name));
       this.pointerView(); this.moveKeys(dt);
     }
     this.view.frame(dt, clamp(this.acc / DT, 0, 1), sim);
@@ -181,7 +184,7 @@ export class App {
   }
   private foeTip(x: number, y: number): boolean {
     const e = this.game!.st.phase === 'wave' ? this.view.foeAt(x, y) : null; if (!e) { this.hud.hideTip('foe'); return false; }
-    const s: string[] = []; if (e.freeze > 0) s.push('заморожен'); else if (e.chill > 5) s.push(`стужа ${Math.round(e.chill)}%`); if (e.burnT > 0) s.push('горит'); if (e.shock > 0) s.push('шок'); if (e.shield > 0) s.push(`щит ${Math.ceil(e.shield)}`); if (e.armor >= 1) s.push(`броня ${Math.round(e.armor)}`);
+    const s: string[] = []; if (e.freeze > 0) s.push(T.hud.frozen); else if (e.chill > 5) s.push(T.hud.chill(Math.round(e.chill))); if (e.burnT > 0) s.push(T.hud.burning); if (e.shock > 0) s.push(T.hud.shocked); if (e.shield > 0) s.push(T.hud.shield(Math.ceil(e.shield))); if (e.armor >= 1) s.push(T.hud.armor(Math.round(e.armor)));
     this.hud.foeTip(e.kind, e.elite, e.hp, e.maxHp, s); return true;
   }
 

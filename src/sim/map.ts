@@ -7,7 +7,7 @@ const DX = [0, 1, 0, -1] as const;
 const DZ = [-1, 0, 1, 0] as const;
 
 type Pt = readonly [number, number];
-interface Shape { name: string; exits: { dir: Dir; path: Pt[] }[]; weight: number; from: number }
+interface Shape { exits: { dir: Dir; path: Pt[] }[]; weight: number; from: number }
 
 /** Joins corner points into a full list of cells. */
 function trace(...corners: Pt[]): Pt[] {
@@ -22,37 +22,38 @@ function trace(...corners: Pt[]): Pt[] {
 
 /** Roads are written with the entrance (the side facing the base) at the bottom, cell 3,6. */
 export const SHAPES: Record<ShapeId, Shape> = {
-  base: { name: 'База', weight: 0, from: 0, exits: [{ dir: 0, path: trace([3, 1], [3, 0]) }] },
-  straight: { name: 'Прямая', weight: 5, from: 1, exits: [{ dir: 0, path: trace([3, 6], [3, 0]) }] },
-  bend: { name: 'Поворот', weight: 7, from: 1, exits: [{ dir: 3, path: trace([3, 6], [3, 3], [0, 3]) }] },
-  detour: { name: 'Обход', weight: 8, from: 1, exits: [{ dir: 0, path: trace([3, 6], [3, 5], [1, 5], [1, 1], [3, 1], [3, 0]) }] },
-  snake: { name: 'Змейка', weight: 6, from: 2, exits: [{ dir: 0, path: trace([3, 6], [3, 5], [1, 5], [1, 3], [5, 3], [5, 1], [3, 1], [3, 0]) }] },
-  loop: { name: 'Петля', weight: 6, from: 2, exits: [{ dir: 3, path: trace([3, 6], [3, 5], [5, 5], [5, 1], [1, 1], [1, 3], [0, 3]) }] },
+  base: { weight: 0, from: 0, exits: [{ dir: 0, path: trace([3, 1], [3, 0]) }] },
+  straight: { weight: 5, from: 1, exits: [{ dir: 0, path: trace([3, 6], [3, 0]) }] },
+  bend: { weight: 7, from: 1, exits: [{ dir: 3, path: trace([3, 6], [3, 3], [0, 3]) }] },
+  detour: { weight: 8, from: 1, exits: [{ dir: 0, path: trace([3, 6], [3, 5], [1, 5], [1, 1], [3, 1], [3, 0]) }] },
+  snake: { weight: 6, from: 2, exits: [{ dir: 0, path: trace([3, 6], [3, 5], [1, 5], [1, 3], [5, 3], [5, 1], [3, 1], [3, 0]) }] },
+  loop: { weight: 6, from: 2, exits: [{ dir: 3, path: trace([3, 6], [3, 5], [5, 5], [5, 1], [1, 1], [1, 3], [0, 3]) }] },
   fork: {
-    name: 'Развилка', weight: 4, from: 3, exits: [
+    weight: 4, from: 3, exits: [
       { dir: 3, path: trace([3, 6], [3, 3], [0, 3]) },
       { dir: 1, path: trace([3, 6], [3, 3], [6, 3]) }],
   },
   branch: {
-    name: 'Ответвление', weight: 4, from: 3, exits: [
+    weight: 4, from: 3, exits: [
       { dir: 0, path: trace([3, 6], [3, 0]) },
       { dir: 3, path: trace([3, 6], [3, 3], [0, 3]) }],
   },
   cross: {
-    name: 'Перекрёсток', weight: 2, from: 7, exits: [
+    weight: 2, from: 7, exits: [
       { dir: 0, path: trace([3, 6], [3, 0]) },
       { dir: 3, path: trace([3, 6], [3, 3], [0, 3]) },
       { dir: 1, path: trace([3, 6], [3, 3], [6, 3]) }],
   },
 };
 
-export const TRAITS: Record<TraitId, { name: string; desc: string; weight: number }> = {
-  plain: { name: 'Равнина', desc: 'Много места под башни', weight: 5 },
-  highland: { name: 'Плато', desc: 'Высоты: +12% дальности за уровень', weight: 5 },
-  ore: { name: 'Рудная жила', desc: 'Три клетки руды под буровую', weight: 4 },
-  wreck: { name: 'Обломки корабля', desc: 'Ещё один приказ сразу, но мало места', weight: 2.5 },
-  field: { name: 'Энергополе', desc: 'Башня на узле стреляет на 25% чаще', weight: 4 },
-  tar: { name: 'Вязкий грунт', desc: 'Рой идёт здесь на 25% медленнее', weight: 4 },
+/** Names and descriptions live in src/i18n. */
+export const TRAITS: Record<TraitId, { weight: number }> = {
+  plain: { weight: 5 },
+  highland: { weight: 5 },
+  ore: { weight: 4 },
+  wreck: { weight: 2.5 },
+  field: { weight: 4 },
+  tar: { weight: 4 },
 };
 
 export const cellKey = (x: number, z: number): number => (x + 2048) * 4096 + (z + 2048);
