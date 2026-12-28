@@ -68,13 +68,14 @@ export class Screens {
   }
 
   arsenal(): void {
+    if (this.open !== 'arsenal') this.app.stats.event('menu_open', { screen: 'arsenal' });
     const a = this.app, m = a.meta, again = this.open === 'arsenal';
     const n = this.show('arsenal', `<div class="veil" ${again ? 'style="animation:none"' : ''}><div class="sheet panel" ${again ? 'style="animation:none"' : ''}><header><h2>${T.common.arsenal}</h2><span class="money">${icon('intel')}${m.intel}</span><button class="btn" data-a="back">${icon('back')}${T.common.back}</button></header><p style="color:var(--dim);margin:8px 0 16px">${T.arsenal.intro}</p>
       <div class="grid">${UNLOCKS.map((u) => {
         const have = m.unlocked.includes(u.target), t = T.towers[u.target]!, can = m.intel >= u.cost;
         return `<button class="pick w ${have ? 'on' : ''}" data-a="buy" data-id="${u.id}" ${have ? 'disabled' : ''}><h3>${t.name}</h3><span class="role">${t.role}</span><p>${t.desc}</p><span class="kit" style="justify-content:space-between;align-items:center;width:100%"><img src="${a.portraits[u.target]}" alt=""><span class="money" style="${have ? 'color:var(--green)' : can ? '' : 'color:#ff8d7e'}">${have ? T.arsenal.have : `${icon('intel')}${u.cost}`}</span></span></button>`;
       }).join('')}</div></div></div>`);
-    this.on(n, { back: () => { a.audio.ui('close'); this.title(); }, buy: (b) => { const u = UNLOCKS.find((x) => x.id === b.dataset.id)!; if (m.intel < u.cost) { a.audio.ui('deny'); replay(b, 'shake'); return; } m.intel -= u.cost; m.unlocked.push(u.target); a.saveMeta(); a.audio.ui('rare'); this.arsenal(); } });
+    this.on(n, { back: () => { a.audio.ui('close'); this.title(); }, buy: (b) => { const u = UNLOCKS.find((x) => x.id === b.dataset.id)!; if (m.intel < u.cost) { a.audio.ui('deny'); replay(b, 'shake'); return; } m.intel -= u.cost; m.unlocked.push(u.target); a.saveMeta(); a.stats.event('blueprint_buy', { tower: u.target }); a.audio.ui('rare'); this.arsenal(); } });
   }
 
   // ------------------------------------------------------------ between waves
@@ -88,9 +89,9 @@ export class Screens {
     const best = st.choices.some((id) => ORDERS[id]!.rarity === 'legendary'); st.choices.forEach((_, i) => setTimeout(() => a.audio.ui('card'), i * 90)); if (best) setTimeout(() => a.audio.ui('rare'), 330);
     let busy = false;
     this.on(n, {
-      pick: (b) => { if (busy) return; busy = true; a.audio.ui('pick'); for (const c of n.querySelectorAll('.card')) c.classList.add(c === b ? 'took' : 'gone'); setTimeout(() => { if (this.main !== n) return; g.pickOrder(b.dataset.id!); a.changed(); }, 380); },
-      re: (b) => { if (busy) return; if (g.reroll()) { a.audio.ui('coin'); a.changed(); } else { a.audio.ui('deny'); replay(b, 'shake'); } },
-      skip: () => { if (busy) return; busy = true; a.audio.ui('coin'); g.pickOrder(null); a.changed(); },
+      pick: (b) => { if (busy) return; busy = true; a.audio.ui('pick'); for (const c of n.querySelectorAll('.card')) c.classList.add(c === b ? 'took' : 'gone'); setTimeout(() => { if (this.main !== n) return; a.stats.event('order_pick', { order: b.dataset.id!, offered: g.st.choices.join(' ') }); g.pickOrder(b.dataset.id!); a.changed(); }, 380); },
+      re: (b) => { if (busy) return; if (g.reroll()) { a.stats.event('order_reroll'); a.audio.ui('coin'); a.changed(); } else { a.audio.ui('deny'); replay(b, 'shake'); } },
+      skip: () => { if (busy) return; busy = true; a.audio.ui('coin'); a.stats.event('order_skip', { offered: g.st.choices.join(' ') }); g.pickOrder(null); a.changed(); },
       peek: (b) => { const p = n.classList.toggle('peek'); a.audio.ui(p ? 'close' : 'open'); b.querySelector('span')!.textContent = p ? T.order.back : T.order.map; },
     });
   }
@@ -112,11 +113,12 @@ export class Screens {
     a.view.showSectors(a.game!.st.options, i); if (fly || !this.seen(o)) { const k = innerWidth < 640 ? 6 : 3, y = a.view.cam.yaw; a.flyTo(o.cx * SIZE + 3 + Math.sin(y) * k, o.cz * SIZE + 3 + Math.cos(y) * k, 21); }
   }
   private seen(o: SectorOption): boolean { const p = this.app.view.project(o.cx * SIZE + 3, 0.3, o.cz * SIZE + 3); return !p.behind && p.x > 80 && p.x < innerWidth - 80 && p.y > 80 && p.y < innerHeight - 220; }
-  takeSector(): void { const a = this.app; if (this.open !== 'sector' || !a.game!.pickSector(this.active)) return; a.view.showSectors(null, -1); a.changed(); }
+  takeSector(): void { const a = this.app, trait = a.game!.st.options[this.active]?.trait; if (this.open !== 'sector' || !a.game!.pickSector(this.active)) return; a.stats.event('sector_pick', { trait: trait ?? 'none' }); a.view.showSectors(null, -1); a.changed(); }
 
   // ----------------------------------------------------------------- run menus
 
   pause(): void {
+    if (this.open !== 'pause') this.app.stats.event('menu_open', { screen: 'pause' });
     const a = this.app, st = a.game!.st; const n = this.show('pause', `<div class="veil"><div class="sheet small panel"><h2 style="text-align:center">${T.pause.head}</h2><p style="text-align:center;color:var(--dim);margin:6px 0 16px">${T.pause.at(T.worlds[st.world]!.name, st.wave, st.threat)}</p><div class="cmdr"><img src="${a.portraits[COMMANDER_PORTRAIT + st.commander]}" alt=""><div>${commanderText(st.commander)}</div></div><div style="display:grid;gap:10px"><button class="btn main" data-a="go" style="min-height:58px">${icon('play')}${T.title.resume}</button><button class="btn" data-a="how">${icon('eye')}${T.common.how}</button><button class="btn" data-a="settings">${icon('gear')}${T.common.settings}</button><button class="btn" data-a="menu">${icon('back')}${T.common.toMenu}${st.phase === 'wave' ? T.pause.restart : ''}</button><button class="btn danger" data-a="end">${icon('cross')}${T.pause.end}</button></div></div></div>`);
     this.on(n, { go: () => a.closePause(), how: () => this.how(), settings: () => this.settings(), menu: () => { a.audio.ui('close'); a.toTitle(); }, end: (b) => { if (b.dataset.sure) a.finish(false, true); else { b.dataset.sure = '1'; b.textContent = T.pause.sure; a.audio.ui('tick'); setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.innerHTML = `${icon('cross')}${T.pause.end}`; } }, 3500); } } });
   }
@@ -136,6 +138,7 @@ export class Screens {
     });
   }
   how(): void {
+    this.app.stats.event('menu_open', { screen: 'how' });
     const it = (i: string, t: string, d: string): string => `<div>${icon(i)}<span><b>${t}.</b> ${d}</span></div>`;
     const n = this.sheet(`<header><h2>${T.common.how}</h2><button class="btn" data-a="close">${T.common.gotIt}</button></header><div class="how" style="margin-top:18px">${T.how.list.map((x) => it(x[0]!, x[1]!, x[2]!)).join('')}</div>
       ${document.documentElement.classList.contains('touch') ? '' : `<p style="margin-top:18px;color:var(--dim)">${T.how.keys}</p>`}`, false);

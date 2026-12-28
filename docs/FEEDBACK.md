@@ -131,6 +131,17 @@ All events go through one small module, so the service can be replaced later and
 
 Built on 2026-12-28. `src/stats.ts` says what happens in the game, `stats.js` on the projects page asks for consent and sends it. Events: `game_loaded`, `run_start`, `first_tower`, `wave_1`, `_2`, `_3`, `_5`, `_10`, `_15`, `_20`, `run_won`, `run_end` (result: won, lost, quit, replaced), `run_resume`, `run_left`, `idle`; the projects page adds `details_open` and `project_open`. The funnel report in Analytics uses the first ten steps from `game_loaded` to `run_won`.
 
+Added later on 2026-12-28, asked for by the player: which upgrades people take, whether they find them, and why they lose.
+
+- Finding the upgrades, once per run: `first_tower`, `tower_panel` (a tower was opened), `first_upgrade`.
+- Towers: `tower_build`, `tower_upgrade` (`level` 2 or 3), `tower_spec` (`spec`, for example `gun_a`), `tower_sell`. Each names the `tower`.
+- Choices: `order_pick` and `order_skip` (`offered` lists what was on the table), `order_reroll`, `sector_pick` (`trait`), `blueprint_buy`, `ability_use`, `menu_open` (`screen`).
+- `refused`: the game said no. `what` is credits, cell, ore, no_tower or charge. At most once per reason and wave.
+- `wave_end`: base strength, `lost` in this wave, unspent credits, number of towers, upgrades and specialisations, `build` (for example `gun3 mortar1`), `best` tower by damage.
+- `run_end` and `run_left` carry the same numbers. `run_end` adds `by`, the enemy that took the most from the base, and `minutes`.
+
+Single clicks are not recorded. In Analytics a parameter shows in the reports only after it is registered as a custom dimension or metric, and only for events that arrive after that.
+
 Visits of people who refuse Google are counted by Cloudflare Web Analytics, without cookies, with the token of MoneyTracker (same host). Google's own cookieless mode was rejected: its data shows in reports only above 1000 consenting visitors a day, and never in funnels.
 
 ### 13. A small cookie banner

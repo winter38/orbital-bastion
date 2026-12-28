@@ -57,5 +57,5 @@ To use a track from a DAW, replace an MP3 and put its tempo and length into `TEM
 - `src/audio/`: synthesised sound effects, the music player and the rendered tracks.
 - `tools/music/`: the score and its renderer. `songs.ts` holds the notes, `kit.ts` the instruments and the desk, `dsp.ts` the effects.
 - `src/app.ts`: the loop, input, saves and the way between screens.
-- `src/stats.ts`: names the steps of a run for the statistics. Works only on winter38.github.io, where `/stats.js` sends them on.
+- `src/stats.ts`: names the steps of a run for the statistics (`node tools/events.mjs` lists the events of a short run, nothing leaves the computer). Works only on winter38.github.io, where `/stats.js` sends them on.
 - `docs/SPEC.md`: design, terms, damage rules and how to add content.

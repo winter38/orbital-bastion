@@ -8,7 +8,7 @@ import { Audio } from './audio/audio.ts';
 import { Hud } from './ui/hud.ts';
 import { Screens } from './ui/screens.ts';
 import { isTouch } from './ui/dom.ts';
-import { Stats, statsLang } from './stats.ts';
+import { Stats, statsLang, summary } from './stats.ts';
 import { setLang, T, type Lang } from './i18n/index.ts';
 import { clearRun, commanderOpen, loadMeta, loadRun, loadSettings, saveMeta, saveRun, saveSettings, type Meta, type Settings } from './save.ts';
 
@@ -54,14 +54,14 @@ export class App {
   private demoWave(g: Game): void { g.st.choices = []; g.st.wave = 7; g.st.plan = g.makePlan(7); g.st.phase = 'build'; g.st.hp = g.st.maxHp; g.startWave(); }
 
   newRun(o: { commander: string; world: string; threat: number }): void {
-    const old = loadRun(); if (old) { this.stats.event('run_end', { result: 'replaced', wave: old.wave, world: old.world, commander: old.commander, threat: old.threat }); this.meta.intel += Math.max(0, intelFor(old, old.wave - 1) - (old.paid ?? 0)); clearRun(); }
+    const old = loadRun(); if (old) { this.stats.event('run_end', { result: 'replaced', ...summary(old), wave: old.wave, world: old.world, commander: old.commander, threat: old.threat }); this.meta.intel += Math.max(0, intelFor(old, old.wave - 1) - (old.paid ?? 0)); clearRun(); }
     this.meta.runs++; this.saveMeta();
     this.begin(Game.create({ ...o, seed: Math.floor(Math.random() * 2 ** 31), unlocked: this.meta.unlocked }));
     this.stats.event('run_start', { run: this.meta.runs });
   }
   resume(): void { const s = loadRun(); if (s) { this.begin(new Game(s)); this.stats.event('run_resume'); } else this.screens.title(); }
   private begin(g: Game): void {
-    this.game = g; this.mode = 'run'; this.paused = false; this.view.title = false; this.leaks.clear(); this.screens.close(); this.view.load(g); this.hud.load(); this.phaseKey = ''; this.acc = 0; this.endIn = -1; g.events = [];
+    this.game = g; this.mode = 'run'; this.paused = false; this.view.title = false; this.leaks.clear(); this.screens.close(); this.view.load(g); this.hud.load(); this.phaseKey = ''; this.acc = 0; this.endIn = -1; g.events = []; this.stats.begin(g.st);
     if (g.st.wave === 1 && !g.st.towers.length) { const w = T.worlds[g.st.world]!; this.hud.banner(w.name, w.rule); this.hud.hint('build', isTouch() ? T.hint.buildTouch : T.hint.build); }
     this.changed();
   }
@@ -70,7 +70,8 @@ export class App {
   /** Ends the run, pays intel once and shows the result. */
   finish(won: boolean, quit = false): void {
     const g = this.game!, st = g.st, m = this.meta, cleared = won ? st.wave : st.wave - 1, news: string[] = [];
-    this.stats.event('run_end', { result: quit ? 'quit' : won ? 'won' : 'lost' }); if (won) this.stats.event('run_won');
+    const by = [...this.leaks].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 'none';
+    this.stats.event('run_end', { result: quit ? 'quit' : won ? 'won' : 'lost', by, minutes: Math.round(st.stats.time / 60), ...summary(st) }); if (won) this.stats.event('run_won');
     const intel = Math.max(0, intelFor(st, cleared) - (st.paid ?? 0)); st.paid = (st.paid ?? 0) + intel; clearRun(); this.saveIn = -1; m.intel += intel;
     const closed = COMMANDER_IDS.filter((c) => !commanderOpen(m, c)), record = cleared > (m.best[st.world] ?? 0); if (record) m.best[st.world] = cleared;
     if (won) {
@@ -95,10 +96,10 @@ export class App {
 
   openPause(): void { if (this.mode !== 'run' || this.screens.open === 'result' || this.screens.open === 'error' || this.endIn >= 0) return; this.flushSave(); this.cancel(); this.paused = true; this.audio.ui('open'); this.screens.pause(); }
   closePause(): void { this.paused = false; this.audio.ui('close'); this.screens.close(); this.phaseKey = ''; this.changed(0.05); }
-  startWave(): void { const g = this.game!; if (this.screens.open || g.st.phase !== 'build') return; if (!g.st.towers.some((t) => t.type !== 'drill' && t.type !== 'post')) { this.audio.ui('deny'); this.hud.banner(T.banner.needTower, T.banner.needTowerSub); return; } this.flushSave(); this.cancel(); g.startWave(); }
+  startWave(): void { const g = this.game!; if (this.screens.open || g.st.phase !== 'build') return; if (!g.st.towers.some((t) => t.type !== 'drill' && t.type !== 'post')) { this.audio.ui('deny'); this.stats.refused('no_tower'); this.hud.banner(T.banner.needTower, T.banner.needTowerSub); return; } this.flushSave(); this.cancel(); g.startWave(); }
   pickTower(id: string): boolean {
     const g = this.game!; if (this.screens.open || !g.st.blueprints.includes(id)) return false;
-    if (g.st.credits < g.buildCost(id)) { this.audio.ui('deny'); this.hud.denyBar(id); this.hud.towerTip(id); return false; }
+    if (g.st.credits < g.buildCost(id)) { this.audio.ui('deny'); this.stats.refused('credits', id); this.hud.denyBar(id); this.hud.towerTip(id); return false; }
     this.cancel(); this.placing = id; this.audio.ui('select'); this.hud.towerTip(id); if (!isTouch() && this.mouse.over) this.hoverAt(this.mouse.x, this.mouse.y); return true;
   }
   hoverAt(px: number, py: number): void { const p = this.view.pick(px, py); this.ghost = p && this.game!.map.get(p.cx, p.cz) ? { x: p.cx, z: p.cz } : null; }
@@ -106,15 +107,15 @@ export class App {
   placeHere(drop = false): void {
     const g = this.game!, id = this.placing, c = this.ghost; if (!id) return;
     if (c && g.build(id, c.x, c.z)) { this.saveSoon(); if (drop || isTouch() || g.st.credits < g.buildCost(id)) this.cancel(); else this.ghost = null; return; }
-    this.audio.ui('deny'); if (id === 'drill' && c) this.hud.banner(T.banner.needOre, T.banner.needOreSub); if (drop) this.cancel();
+    this.audio.ui('deny'); this.stats.refused(id === 'drill' && c ? 'ore' : 'cell', id); if (id === 'drill' && c) this.hud.banner(T.banner.needOre, T.banner.needOreSub); if (drop) this.cancel();
   }
   cancel(): void { this.placing = null; this.aiming = false; this.selected = null; this.ghost = null; this.hud?.hideTip(); if (this.view?.terrain) { this.view.setGhost(null); this.view.setRange(null); } }
-  select(id: number | null): void { this.cancel(); this.selected = id; if (id !== null) this.audio.ui('select'); }
-  private act(ok: boolean): void { if (ok) this.saveSoon(); else { this.audio.ui('deny'); this.hud.denySel(); } }
+  select(id: number | null): void { this.cancel(); this.selected = id; if (id !== null) { this.audio.ui('select'); this.stats.first('tower_panel'); } }
+  private act(ok: boolean): void { if (ok) this.saveSoon(); else { this.audio.ui('deny'); this.hud.denySel(); this.stats.refused('credits', this.game!.st.towers.find((t) => t.id === this.selected)?.type); } }
   upgrade(): void { if (this.selected !== null) this.act(this.game!.upgrade(this.selected)); }
   specialise(s: Spec): void { if (this.selected !== null) this.act(this.game!.specialise(this.selected, s)); }
   sell(): void { if (this.selected !== null && this.game!.sell(this.selected)) { this.cancel(); this.saveSoon(); } }
-  toggleAim(): void { const g = this.game!; if (this.aiming) { this.cancel(); return; } if (!g.abilityReady() || this.screens.open) { this.audio.ui('deny'); return; } this.cancel(); this.aiming = true; this.audio.ui('select'); if (isTouch()) this.hud.hint('aim', T.hint.aim, 3); }
+  toggleAim(): void { const g = this.game!; if (this.aiming) { this.cancel(); return; } if (!g.abilityReady() || this.screens.open) { this.audio.ui('deny'); if (!this.screens.open) this.stats.refused('charge'); return; } this.cancel(); this.aiming = true; this.audio.ui('select'); if (isTouch()) this.hud.hint('aim', T.hint.aim, 3); }
   /** Moves the camera because the player asked for it. */
   flyTo(x: number, z: number, dist?: number): void { Object.assign(this.view.cam, { x, z }); if (dist) this.view.cam.dist = Math.max(this.view.cam.dist, dist); }
 
@@ -162,9 +163,7 @@ export class App {
       if (this.mode === 'title' && (e.t === 'leak' || e.t === 'lost')) continue;
       this.view.handle(e); if (this.mode !== 'run') continue;
       if (e.t === 'leak') this.leaks.set(e.enemy.kind, (this.leaks.get(e.enemy.kind) ?? 0) + e.amount);
-      if (e.t === 'build' && g.st.wave === 1 && g.st.towers.length === 1) this.stats.event('first_tower');
-      // Named steps, so a funnel in the reports needs no filters.
-      if (e.t === 'wavestart' && [1, 2, 3, 5, 10, 15, FINAL_WAVE].includes(g.st.wave)) this.stats.event(`wave_${g.st.wave}`);
+      this.stats.handle(e, g.st); if (e.t === 'waveend') this.stats.waveEnd(g.st, g.st.phase === 'won' ? g.st.wave : g.st.wave - 1); // the next wave is already counted
       this.audio.handle(e, this.where); this.hud.handle(e);
     }
   }
