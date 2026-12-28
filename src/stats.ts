@@ -2,16 +2,16 @@ import type { App } from './app.ts';
 
 /**
  * Tells the shared statistics of winter38.github.io (stats.js in that repository) what happens in a run.
- * That file asks the player first and sends nothing without a yes. Anywhere else than on that site this module does nothing.
+ * That file decides whether the player has to be asked first. Anywhere else than on that site this module does nothing.
  */
 type Params = Record<string, string | number>;
-type Queue = { push(c: unknown[]): unknown; ready?: boolean };
+type Queue = { push(c: unknown[]): unknown; ready?: boolean; answer?: 'yes' | 'no' | null };
 const HOST = 'winter38.github.io', IDLE = 30;
 const box = window as unknown as { siteStats?: Queue };
 const tell = (...c: unknown[]): void => { if (location.hostname === HOST) { const q: Queue = (box.siteStats ??= [] as unknown[][]); q.push(c); } };
 
 /** The player's answer, for the settings screen. `off`: there are no statistics here. */
-export const consent = (): 'yes' | 'no' | 'off' => { if (!box.siteStats?.ready) return 'off'; try { return localStorage.getItem('site.stats') === 'yes' ? 'yes' : 'no'; } catch { return 'no'; } };
+export const consent = (): 'yes' | 'no' | 'off' => (!box.siteStats?.ready ? 'off' : box.siteStats.answer === 'yes' ? 'yes' : 'no');
 export const setConsent = (on: boolean): void => tell('consent', on);
 
 export class Stats {

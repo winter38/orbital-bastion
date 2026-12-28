@@ -136,7 +136,7 @@ The projects page and the games share one address, winter38.github.io, so one an
 
 Built on 2026-12-28 in `stats.js` of the projects page, with the page "What we collect" (`privacy.html`). The game shows it in Russian until item 5 is done.
 
-The player wants the banner off for now: `ASK = false` in `stats.js`. Until it is on, Google Analytics gets data only from people who allow it in the settings or on `privacy.html`, so the funnel stays almost empty. Cloudflare counts all visits.
+The player wants the banner off and the statistics on by default for now, to test them: `ASK = false`, `ON = true` in `stats.js`. Before the game is shared, switch to `ASK = true`, `ON = false` and restore the text of `privacy.html`, because visitors from the EU must agree first.
 
 ### 14. Terms: the games are provided as is
 
