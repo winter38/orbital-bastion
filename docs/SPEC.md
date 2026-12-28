@@ -84,7 +84,7 @@ Pause makes the music quiet and dull. Orbital strikes push it down for a moment.
 ## Numbers measured on 2026-12-27
 
 - Good bots win: moon 71-92%, ice 46-54%, lava 13-46%, moon at threat 5 54%. A run is about 35-40 minutes of simulated time at 1x speed.
-- Emulated phone (844x390, 4x slower CPU, desktop GPU): median frame 16.7 ms, 99th percentile 33 ms, worst 370 ms once when a run loads.
+- Emulated phone (844x390, 4x slower CPU, desktop GPU): median frame 16.7 ms, 99th percentile 50 ms, worst 317 ms once when a run loads.
 - First visit compiles shaders for about 5 s behind the loading screen, later visits start in 1.5 s.
 
 ## Known gaps

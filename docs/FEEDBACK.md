@@ -1,10 +1,10 @@
 # Player feedback
 
-Notes only. Nothing here is started until the player says so.
+The player's notes. On 2026-12-28 they allowed building them. Each finished item says so in its title.
 
 ## 2026-12-27
 
-### 1. Planet textures look low quality
+### 1. Planet textures look low quality (built 2026-12-28)
 
 Said about the moon (Hades-3) or space around it. It is not clear whether this means the ground or the planets in the sky, so both are on the list.
 
@@ -14,7 +14,7 @@ Seen in the code, not yet confirmed on pictures:
 
 Idea: bake detailed tiling textures per planet (colour, relief, roughness) with mipmaps and anisotropic filtering, and give the planets in the sky more detail.
 
-### 2. Jagged edges, picture not sharp from far away
+### 2. Jagged edges, picture not sharp from far away (built 2026-12-28)
 
 Highlighted elements show stair steps. The player asks whether a setting could smooth them.
 
@@ -26,7 +26,7 @@ Seen in the code, not yet confirmed on pictures:
 
 Idea: smoothing after tone mapping, line widths that follow the distance, rendering above screen resolution on strong graphics cards, and letting the resolution recover.
 
-### 3. The commander is not shown during a run
+### 3. The commander is not shown during a run (built 2026-12-28)
 
 The player asked how to find out which commander they have. The name appears only on the setup screen before a run. In play there is just the round ability button with an icon.
 
@@ -34,7 +34,7 @@ Asked for: an icon on screen during the run that shows which commander is select
 
 Idea: a commander portrait in the HUD, always visible. Hovering or tapping it shows the name, passive and ability. The same block goes into the pause menu.
 
-### 4. Choose a commander at the very start
+### 4. Choose a commander at the very start (built 2026-12-28)
 
 The first run skips the setup screen and always gives Grom (`src/ui/screens.ts`, the `new` action), so the player never learns that commanders exist.
 
@@ -44,7 +44,7 @@ Now: Bolt and Volt are bought in the Arsenal for 25 and 45 intel.
 
 Idea: open Grom and Bolt from the start, so the first choice is a real one. Volt is shown locked, with its unlock condition on the card. It opens after the first victory instead of being bought.
 
-### 5. Two languages: English and Russian, English by default
+### 5. Two languages: English and Russian, English by default (built 2026-12-28)
 
 A standing rule from the player: everything we make has both languages and starts in English. The interface is Russian only today, with the texts written directly in `src/ui/`, `src/sim/content/` and `src/render/view.ts`.
 
@@ -54,7 +54,7 @@ Idea: move all texts into one file per language, add a language switch to the se
 
 Orbital Bastion, chosen by the player. The save key in `src/save.ts` keeps its old name, so saved progress survives.
 
-### 7. Richer backgrounds
+### 7. Richer backgrounds (built 2026-12-28)
 
 The view behind the battlefield looks empty, even for space. The player wants what is seen at the back, such as the planet, to look better.
 
@@ -64,7 +64,7 @@ Idea, different for each world: a detailed planet with an atmosphere, moons, rin
 
 ## 2026-12-28
 
-### 8. Loading progress
+### 8. Loading progress (built 2026-12-28)
 
 Asked for: the game shows its loading progress.
 
@@ -72,13 +72,13 @@ Now: the page shows only the static title "ORBITAL BASTION" (`#load` in `index.h
 
 Idea: a progress bar on that screen with two real parts, the download of the game code and the shader warm-up counted by finished steps. The bar must be plain HTML and CSS in `index.html`, so it appears before the game code arrives. If loading fails, the same screen says so and offers a retry.
 
-### 9. Softer background music
+### 9. Softer background music (built 2026-12-28)
 
 The player finds the background music fairly good compared with the other music, and wants it a little softer. This is about the menu track, the only one they have commented on so far.
 
 Idea: keep the melody and the arrangement. Take some edge off the high frequencies, soften the attacks of the drums and the synth bass, and check the result with `tools/music/look.ts`. Change only the menu track until the player comments on the others.
 
-### 10. Pleasant button sounds, the Back button first
+### 10. Pleasant button sounds, the Back button first (built 2026-12-28)
 
 The Back button sounds very synthetic. The sound of pressing a button should be more pleasant too.
 
@@ -104,6 +104,13 @@ Idea:
 - First a review of every screen on desktop and phone, then two or three design drafts for the battle screen, the menu and the settings. The player picks one before the game changes.
 
 Do it together with items 3, 4, 5, 8 and 10, because they touch the same screens.
+
+Three drafts of the battle, the menu and the settings, for a computer and a phone, wait for the player's choice (a private canvas of the player)
+- A, the console: one bar at the bottom holds the commander, the credits, the towers and the start button. The closest to the game of today.
+- B, painted metal: towers in two columns on the right, large buttons with a visible thickness.
+- C, clear view: no panels during play, the towers open as a ring around the chosen cell.
+
+All three have one-tap sound and music buttons, settings split into Sound, Picture and Game with real switches, and targets of at least 44 px.
 
 ### 12. Statistics: a funnel in Google Analytics
 
